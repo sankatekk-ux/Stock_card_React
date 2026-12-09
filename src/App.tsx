@@ -584,7 +584,7 @@ body{font-family:'Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,Arial,sans-se
 .card:last-child{break-after:auto;page-break-after:auto}
 .top{display:flex;justify-content:space-between;align-items:baseline}
 .code{font-size:12pt;font-weight:700}
-.net{font-size:11pt;font-weight:700;color:#444}
+.net{font-size:11pt;font-weight:700;color:transparent}
 .name{font-size:16pt;font-weight:700;margin:2px 0 3px}
 .meta{font-size:9.5pt;margin-bottom:6px}
 table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt}
