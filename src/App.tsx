@@ -414,7 +414,7 @@ function App() {
       {activePage === 'orders' && <DocumentTable page="orders" rows={filteredRows('app_purchase_orders')} onOpen={(row) => setPrintDoc({kind:'po',row})} onPrintPurchase={(row) => setPurchasePrint(row)} onPrintBundle={(row) => setBundlePrint(row)} onPrintBundleV2={(row) => setBundlePrintV2Row(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'orders',row})} onDelete={(row)=>void deleteRecord('orders',row)}/>}
       {activePage === 'receipts' && <DocumentTable page="receipts" rows={filteredRows('app_receipts')} onOpen={(row) => setPrintDoc({kind:'receipt',row})} onPrintReceipt={(row) => setReceiptPrintRow(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'receipts',row})} onDelete={(row)=>void deleteRecord('receipts',row)}/>}
       {activePage === 'issues' && <DocumentTable page="issues" rows={filteredRows('app_issues')} onOpen={(row) => setPrintDoc({kind:'issue',row})} onPrint={() => window.print()} onIssueAction={issueAction} onEdit={(row)=>setEditingRecord({page:'issues',row})} onDelete={(row)=>void deleteRecord('issues',row)} busy={busy}/>}
-      {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} />}
+      {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} />}
       {activePage === 'monthly' && <MonthlyReport data={data} />}
       {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines}/>}
       {activePage === 'issue-report' && <IssueReport issues={data.app_issues ?? []} issueLines={data.app_issue_lines ?? []} movements={data.app_stock_movements ?? []} items={items} departments={data.app_departments ?? []} lots={data.app_lots ?? []}/>}
@@ -458,8 +458,150 @@ function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onP
   return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h)=><th key={h}>{h}</th>)}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=><td key={key} className="doc-col-fit">{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='status'?statusLabel(String(row[key]??'')):row[key]??'—'}</td>)}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
 }
 
+/* ---------------- Stock Card print helpers ---------------- */
+const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+const THAI_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const shortThaiDate = (value?: unknown) => {
+  const m = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[3])} ${THAI_MONTH_SHORT[Number(m[2]) - 1]}${Number(m[1]) + 543}` : '';
+};
+// รายการเคลื่อนไหวที่ถูกยกเลิก/กลับรายการ (แสดงสีเทา และต่อท้ายประเภทว่า "(ยกเลิก)")
+const isCancelledMovement = (row: Row) => {
+  const t = String(row.movement_type ?? '').toUpperCase();
+  const st = String(row.status ?? '').toUpperCase();
+  return /REVERS|CANCEL|VOID/.test(t) || ['CANCELLED', 'REVERSED', 'VOIDED'].includes(st) || row.is_reversal === true || row.is_cancelled === true;
+};
+
+// พิมพ์ HTML ที่สร้างเองผ่าน iframe ซ่อน — ไม่พึ่ง CSS ของหน้าแอป จึงพิมพ์ได้เฉพาะ Stock Card ตามรูปแบบที่กำหนด
+const printHtmlInFrame = (html: string) => {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:297mm;height:210mm;border:0';
+  document.body.appendChild(frame);
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+  if (!win || !doc) { frame.remove(); alert('เบราว์เซอร์นี้ไม่รองรับการพิมพ์จากหน้าเว็บ'); return; }
+  doc.open(); doc.write(html); doc.close();
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    win.focus();
+    win.print();
+    setTimeout(() => frame.remove(), 60000);
+  };
+  const trigger = () => { void ((doc as any).fonts?.ready ?? Promise.resolve()).then(go, go); };
+  if (doc.readyState === 'complete') trigger(); else win.addEventListener('load', trigger);
+  setTimeout(go, 3500);
+};
+
+function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipts, issues }: {
+  cards: { item: Row; rows: Row[] }[]; fiscalYear: string; displayMode: 'PIECES' | 'MIXED'; uoms: Row[]; receipts: Row[]; issues: Row[];
+}) {
+  const uomMap = new Map(uoms.map((u) => [String(u.id), u]));
+  // รูปแบบหน่วยตามรูปตัวอย่าง: "PACK — แพ็ก" (รหัสหน่วย — ชื่อหน่วย)
+  const uomText = (u: Row | undefined, fallback: string) => {
+    if (!u) return fallback;
+    const code = String(u.code ?? '').trim();
+    const name = String(u.name ?? '').trim();
+    if (code && name && code.toUpperCase() !== name.toUpperCase()) return `${code.toUpperCase()} — ${name}`;
+    return name || code || fallback;
+  };
+  const n2 = (v: number) => v.toLocaleString('th-TH', { maximumFractionDigits: 2 });
+
+  const cardHtml = ({ item, rows }: { item: Row; rows: Row[] }) => {
+    const upp = Number(item.units_per_pack || 1);
+    const baseLabel = uomText(uomMap.get(String(item.base_uom_id)), String(item.unit ?? 'ชิ้น'));
+    const packLabel = uomText(uomMap.get(String(item.pack_uom_id)), 'Pack');
+    const fmt = (qty: number) => {
+      if (displayMode === 'MIXED' && upp > 1 && isFinite(qty)) {
+        const packs = Math.floor((qty + 0.000001) / upp);
+        const rem = qty - packs * upp;
+        if (packs > 0 && Math.abs(rem) < 0.000001) return `${n2(packs)} ${packLabel}`;
+        if (packs > 0) return `${n2(packs)} ${packLabel} (เศษ ${n2(rem)} ${baseLabel})`;
+      }
+      return `${n2(qty)} ${baseLabel}`;
+    };
+    const net = rows.reduce((s, r) => s + Number(r.qty_in ?? 0) - Number(r.qty_out ?? 0), 0);
+    let running = 0;
+    const body = rows.map((row) => {
+      const qtyIn = Number(row.qty_in || 0);
+      const qtyOut = Number(row.qty_out || 0);
+      running += qtyIn - qtyOut;
+      const t = String(row.movement_type ?? row.kind ?? '').toUpperCase();
+      const isOpening = t.includes('OPENING');
+      const isReceipt = t.includes('RECEIPT');
+      const isWaste = t.includes('WASTE');
+      const isAdj = t.includes('ADJUST');
+      const cancelled = isCancelledMovement(row);
+      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled ? ' (ยกเลิก)' : '');
+      const refKey = String(row.source_id || row.reference_id || '');
+      const ref: string[] = [];
+      if (isReceipt) {
+        const rec = receipts.find((r) => String(r.id) === refKey);
+        const remarks = String(rec?.remarks ?? row.remarks ?? '');
+        const billRaw = rec?.bill_number || rec?.invoice_number || remarks.match(/Bill number:\s*([^\n]+)/)?.[1]?.trim();
+        const bill = billRaw && billRaw !== '—' ? String(billRaw) : '';
+        const billDate = shortThaiDate(rec?.invoice_date || rec?.bill_date || rec?.receipt_date);
+        ref.push(`เลขใบรับเข้า: ${rec?.doc_no ?? row.doc_no ?? '-'}`);
+        ref.push(`Bill number: ${bill || '-'}${bill && billDate ? ` ลงวันที่ ${billDate}` : ''}`);
+        ref.push(`บริษัท: ${rec?.vendor_name ?? '-'}`);
+      } else if (isOpening) {
+        if (row.remarks) ref.push(String(row.remarks));
+      } else if (isWaste || isAdj) {
+        if (row.doc_no) ref.push(String(row.doc_no));
+        if (row.remarks) ref.push(String(row.remarks));
+      } else {
+        const iss = issues.find((i) => String(i.id) === refKey);
+        ref.push(`เลขใบเบิก: ${iss?.doc_no ?? row.doc_no ?? '-'}`);
+        ref.push(`หน่วยงานเบิก: ${iss?.department_name ?? '-'}`);
+      }
+      const price = (isOpening || isReceipt) && Number(row.unit_cost) > 0 ? `${money(Number(row.unit_cost) * upp)} บาท/Pack` : '-';
+      return `<tr class="${cancelled ? 'cx' : ''}">
+<td>${escHtml(dateText(String(row.movement_date ?? row.created_at ?? '')))}</td>
+<td>${escHtml(row.movement_number || row.doc_no || '-')}</td>
+<td class="b">${escHtml(typeLabel)}</td>
+<td>${escHtml(row.lot_no || 'No-lot')}</td>
+<td class="num">${qtyIn > 0 ? escHtml(fmt(qtyIn)) : '-'}</td>
+<td class="num">${qtyOut > 0 ? escHtml(fmt(qtyOut)) : '-'}</td>
+<td class="num b">${escHtml(fmt(running))}</td>
+<td class="num" style="white-space:nowrap">${escHtml(price)}</td>
+<td>${ref.length ? ref.map(escHtml).join('<br/>') : '-'}</td></tr>`;
+    }).join('');
+    return `<section class="card">
+<div class="top"><div class="code">${escHtml(item.code ?? '—')}</div></div>
+<div class="name">${escHtml(item.name)}</div>
+<div class="meta">Stock Card ปีงบประมาณ ${escHtml(fiscalYear)} · ${rows.length} รายการเคลื่อนไหว · ยอดเริ่มต้นจากยอดยกมา · รายการสีเทาคือรายการยกเลิก</div>
+<table><thead><tr><th style="width:9%">วันที่</th><th style="width:10%">เลขที่เคลื่อนไหว</th><th style="width:9%">ประเภท</th><th style="width:9%">Lot</th><th class="num" style="width:10%">รับเข้า</th><th class="num" style="width:10%">จ่ายออก</th><th class="num" style="width:11%">คงเหลือสะสม</th><th class="num" style="width:12%">ราคาต่อ Pack</th><th style="width:20%">เอกสารอ้างอิง</th></tr></thead><tbody>${body}</tbody></table>
+</section>`;
+  };
+
+  const css = `@page{size:A4 landscape;margin:10mm}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:'Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,Arial,sans-serif;color:#000;font-size:9pt;line-height:1.3}
+.card{break-after:page;page-break-after:always}
+.card:last-child{break-after:auto;page-break-after:auto}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.code{font-size:12pt;font-weight:700}
+.net{font-size:11pt;font-weight:700;color:#444}
+.name{font-size:16pt;font-weight:700;margin:2px 0 3px}
+.meta{font-size:9.5pt;margin-bottom:6px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt}
+thead{display:table-header-group}
+tr{break-inside:avoid;page-break-inside:avoid}
+th,td{border:.6px solid #555;padding:2px 5px;vertical-align:top;overflow-wrap:anywhere;text-align:left}
+th{font-weight:700}
+.num{text-align:right}
+.b{font-weight:700}
+tr.cx td{background:#eceeed;color:#777}`;
+  return `<!doctype html><html lang="th"><head><meta charset="utf-8"/><title>Stock Card ปีงบประมาณ ${escHtml(fiscalYear)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"/>
+<style>${css}</style></head><body>${cards.map(cardHtml).join('\n')}</body></html>`;
+}
+
 /* ---------------- Stock Card Component ---------------- */
-function StockCardView({ movements, items, receipts, issues }: { movements: Row[]; items: Row[]; receipts: Row[]; issues: Row[] }) {
+function StockCardView({ movements, items, receipts, issues, uoms = [] }: { movements: Row[]; items: Row[]; receipts: Row[]; issues: Row[]; uoms?: Row[] }) {
   const currentYear = Number(fiscalYearFor(today()));
   const [fiscalYear, setFiscalYear] = useState<string>(String(currentYear));
   const [displayMode, setDisplayMode] = useState<'PIECES' | 'MIXED'>('PIECES');
@@ -501,11 +643,19 @@ function StockCardView({ movements, items, receipts, issues }: { movements: Row[
   };
 
   const printCards = (mode: 'ALL' | 'SELECTED') => {
-    if (mode === 'SELECTED' && !Object.values(selectedCards).some(Boolean)) {
+    const list = mode === 'SELECTED' ? targetItems.filter((it) => selectedCards[String(it.id)]) : targetItems;
+    if (mode === 'SELECTED' && list.length === 0) {
       alert('กรุณาติ๊กเลือกรายการ Stock Card อย่างน้อย 1 รายการเพื่อพิมพ์');
       return;
     }
-    window.print();
+    if (list.length === 0) {
+      alert(`ไม่มีรายการ Stock Card ให้พิมพ์ในปีงบประมาณ ${fiscalYear}`);
+      return;
+    }
+    printHtmlInFrame(buildStockCardPrintHtml({
+      cards: list.map((item) => ({ item, rows: groupedMovements[String(item.id)] ?? [] })),
+      fiscalYear, displayMode, uoms, receipts, issues,
+    }));
   };
 
   const formatQty = (qty: number, item: Row) => {
@@ -619,8 +769,9 @@ function StockCardView({ movements, items, receipts, issues }: { movements: Row[
                       const isReceipt = typeBase.includes('RECEIPT');
                       const isWaste = typeBase.includes('WASTE');
                       const isAdj = typeBase.includes('ADJUST');
-                      const typeLabel = isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก';
-                      const typeClass = isOpening ? 'stock-type-opening' : isReceipt ? 'stock-type-in' : isWaste ? 'stock-type-waste' : isAdj ? 'stock-type-adj' : 'stock-type-out';
+                      const cancelled = isCancelledMovement(row);
+                      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled ? ' (ยกเลิก)' : '');
+                      const typeClass = cancelled ? 'stock-type-cancelled' : isOpening ? 'stock-type-opening' : isReceipt ? 'stock-type-in' : isWaste ? 'stock-type-waste' : isAdj ? 'stock-type-adj' : 'stock-type-out';
 
                       let refDisplay = row.doc_no || '—';
                       if (isReceipt) {
@@ -645,7 +796,7 @@ function StockCardView({ movements, items, receipts, issues }: { movements: Row[
                       }
 
                       return (
-                        <tr key={row.id ?? idx}>
+                        <tr key={row.id ?? idx} className={cancelled ? 'stock-row-cancelled' : undefined}>
                           <td style={{ whiteSpace: 'nowrap' }}>{dateText(row.movement_date ?? row.created_at)}</td>
                           <td><strong style={{ fontSize: '16px' }}>{row.doc_no || row.movement_number || '—'}</strong></td>
                           <td className={typeClass}>{typeLabel}</td>
