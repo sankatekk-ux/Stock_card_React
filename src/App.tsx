@@ -569,7 +569,7 @@ function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipt
 <td>${ref.length ? ref.map(escHtml).join('<br/>') : '-'}</td></tr>`;
     }).join('');
     return `<section class="card">
-<div class="top"><div class="code">${escHtml(item.code ?? '—')}</div></div>
+<div class="top"><div class="code">${escHtml(item.code ?? '—')}</div><div class="net"> ${escHtml(fmt(net))}</div></div>
 <div class="name">${escHtml(item.name)}</div>
 <div class="meta">Stock Card ปีงบประมาณ ${escHtml(fiscalYear)} · ${rows.length} รายการเคลื่อนไหว · ยอดเริ่มต้นจากยอดยกมา · รายการสีเทาคือรายการยกเลิก</div>
 <table><thead><tr><th style="width:9%">วันที่</th><th style="width:10%">เลขที่เคลื่อนไหว</th><th style="width:9%">ประเภท</th><th style="width:9%">Lot</th><th class="num" style="width:10%">รับเข้า</th><th class="num" style="width:10%">จ่ายออก</th><th class="num" style="width:11%">คงเหลือสะสม</th><th class="num" style="width:12%">ราคาต่อ Pack</th><th style="width:20%">เอกสารอ้างอิง</th></tr></thead><tbody>${body}</tbody></table>
