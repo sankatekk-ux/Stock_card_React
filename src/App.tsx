@@ -6,6 +6,7 @@ import PurchasePrintModal from './PurchasePrint';
 import PurchaseBundlePrint from './PurchaseBundlePrint';
 import PurchaseBundlePrintV2 from './PurchaseBundlePrintV2';
 import ReceiptPrint from './ReceiptPrint';
+import { AUDIT_LABEL, AuditHistoryPanel, AuditNote, ReasonDialog, latestAuditNote, logRecordAudit, recordLabel } from './AuditLog';
 
 
 
@@ -66,6 +67,9 @@ function App() {
   const [bundlePrint, setBundlePrint] = useState<Row | null>(null);
   const [bundlePrintV2Row, setBundlePrintV2Row] = useState<Row | null>(null);
   const [receiptPrintRow, setReceiptPrintRow] = useState<Row | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ page: Page; row: Row } | null>(null);
+  const [noteTarget, setNoteTarget] = useState<{ page: Page; row: Row } | null>(null);
+  const [auditReady, setAuditReady] = useState(true);
 
 
   const refresh = useCallback(async () => {
@@ -116,6 +120,8 @@ function App() {
           qty_out: row.quantity_out 
         };
       });
+      const auditRes = await supabase.from('record_audit_log').select('*').order('created_at', { ascending: false }).limit(2000);
+      setAuditReady(!auditRes.error);
       const next: Record<string, Row[]> = {
         app_items: raw.items.filter(active).map((row) => ({ 
           ...row, 
@@ -139,6 +145,7 @@ function App() {
         app_stock_movements: movements,
         app_stock_opening_balances: raw.stock_opening_balances.filter(active),
         app_lots: [...raw.stock_lots, ...raw.inventory_lots, ...raw.item_lots, ...raw.lots],
+        app_audit_logs: auditRes.error ? [] : (auditRes.data ?? []),
       };
       setData(next);
       setSchemaReady(results.every((result) => !result.error));
@@ -304,10 +311,30 @@ function App() {
     const tableByPage:Partial<Record<Page,string>>={supplies:'items',vendors:'vendors',departments:'departments',staff:'staff',orders:'purchase_orders',receipts:'receipts',issues:'issues'};
     const table=tableByPage[page];if(!table)return;
     if((page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')||(page==='issues'&&row.status!=='DRAFT')){setMessage('เอกสารนี้ลงรายการหรือเชื่อมโยงธุรกรรมแล้ว จึงไม่สามารถลบได้');return;}
-    if(!window.confirm('ยืนยันลบรายการนี้หรือไม่? รายการจะถูกซ่อนจากระบบและเก็บประวัติไว้'))return;
+    setDeleteTarget({page,row}); // เปิดกล่องให้ระบุเหตุผลก่อนลบ
+  }
+  async function performDelete(reason:string) {
+    if(!deleteTarget)return;
+    const {page,row}=deleteTarget;
     setBusy(true);setMessage('กำลังลบข้อมูล…');
-    try {const {error}=await supabase.rpc('legacy_soft_delete_record',{p_entity:page,p_record_id:String(row.id)});if(error)throw new Error(error.message);setMessage('ลบข้อมูลสำเร็จ (เก็บประวัติไว้)');await refresh();}
-    catch(e){setMessage(e instanceof Error?`ลบไม่สำเร็จ: ${e.message}`:'ลบไม่สำเร็จ');}finally{setBusy(false);}
+    try {
+      const {error}=await supabase.rpc('legacy_soft_delete_record',{p_entity:page,p_record_id:String(row.id)});
+      if(error)throw new Error(error.message);
+      const logErr=await logRecordAudit({entity:page,recordId:String(row.id),label:recordLabel(row),action:'DELETE',reason});
+      setMessage(logErr?`ลบข้อมูลสำเร็จ แต่บันทึกเหตุผลไม่สำเร็จ: ${logErr} (ตรวจว่ารัน RECORD_AUDIT_LOG.sql แล้ว)`:'ลบข้อมูลสำเร็จ (บันทึกเหตุผลและเก็บประวัติไว้แล้ว)');
+      await refresh();
+    }
+    catch(e){setMessage(e instanceof Error?`ลบไม่สำเร็จ: ${e.message}`:'ลบไม่สำเร็จ');}finally{setDeleteTarget(null);setBusy(false);}
+  }
+  // ใส่เหตุผลให้เอกสารที่ถูกยกเลิก/กลับรายการ (สถานะ CANCELLED / REVERSED) แต่ยังไม่มีความเห็น
+  async function saveAuditNote(reason:string) {
+    if(!noteTarget)return;
+    const {page,row}=noteTarget;
+    setBusy(true);
+    const logErr=await logRecordAudit({entity:page,recordId:String(row.id),label:recordLabel(row),action:String(row.status).toUpperCase()==='REVERSED'?'REVERSE':'CANCEL',reason});
+    setMessage(logErr?`บันทึกเหตุผลไม่สำเร็จ: ${logErr}`:'บันทึกเหตุผลแล้ว');
+    setNoteTarget(null);setBusy(false);
+    if(!logErr)await refresh();
   }
   async function issueAction(action: 'approve'|'post', issueId: string) {
     setBusy(true); setMessage(action === 'approve' ? 'กำลังอนุมัติใบเบิก…' : 'กำลังจ่ายของและปรับยอดคลัง…');
@@ -399,6 +426,9 @@ function App() {
     .purchase-table th{white-space:normal;line-height:1.35;vertical-align:middle}
     .purchase-table td{vertical-align:top}
     .purchase-table td.wrap{white-space:normal;min-width:110px}
+    .audit-note{white-space:normal;max-width:300px;margin-top:4px;padding:4px 8px;border-radius:8px;background:#fff4e5;border:1px solid #f3d9a8;color:#7a4e00;font-size:12.5px;line-height:1.4;display:block}
+    .audit-note small{color:#9a7a3a}
+    .audit-add{margin-top:4px;border:1px dashed #d8b46a!important;background:#fffaf0!important;color:#8a5a00!important;border-radius:8px;padding:3px 8px!important;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
     `}</style>
     <aside className="sidebar"><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && (auth?.isLoggedIn || item.key === 'stock')).map((item) => <button className={`nav-item ${activePage === item.key ? 'active' : ''}`} key={item.key} onClick={() => go(item.key)}><item.icon size={17}/><span>{item.label}</span></button>)}</div>)}</nav><div className="sidebar-bottom"><button className="profile-row" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}><div className="avatar avatar-dark">{auth?.isLoggedIn ? auth.userEmail.slice(0,1).toUpperCase() : 'ผ'}</div><div className="profile-copy"><strong>{auth?.isLoggedIn ? auth.userEmail : 'ผู้เยี่ยมชม'}</strong><span>{auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบเพื่อทำรายการ'}</span></div>{auth?.isLoggedIn ? <LogOut size={16}/> : <LogIn size={16}/>}</button></div></aside>
     <main className="main-area"><header className="topbar"><div className="breadcrumbs"><span>ระบบจัดซื้อและคลัง</span><span> / </span><strong>{labelFor(activePage)}</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นหารายการ..."/></label><button className="button button-outline small-button" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}>{auth?.isLoggedIn ? <LogOut size={14}/> : <LogIn size={14}/>} {auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบ'}</button></div></header>
@@ -411,10 +441,11 @@ function App() {
       {activePage === 'vendors' && <MasterPage page="vendors" rows={filteredRows('app_vendors')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'vendors',row})} onDelete={(row)=>void deleteRecord('vendors',row)} busy={busy}/>}
       {activePage === 'departments' && <MasterPage page="departments" rows={filteredRows('app_departments')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'departments',row})} onDelete={(row)=>void deleteRecord('departments',row)} busy={busy}/>}
       {activePage === 'staff' && <MasterPage page="staff" rows={filteredRows('app_staff')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'staff',row})} onDelete={(row)=>void deleteRecord('staff',row)} busy={busy}/>}
-      {activePage === 'orders' && <DocumentTable page="orders" rows={filteredRows('app_purchase_orders')} onOpen={(row) => setPrintDoc({kind:'po',row})} onPrintPurchase={(row) => setPurchasePrint(row)} onPrintBundle={(row) => setBundlePrint(row)} onPrintBundleV2={(row) => setBundlePrintV2Row(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'orders',row})} onDelete={(row)=>void deleteRecord('orders',row)}/>}
-      {activePage === 'receipts' && <DocumentTable page="receipts" rows={filteredRows('app_receipts')} onOpen={(row) => setPrintDoc({kind:'receipt',row})} onPrintReceipt={(row) => setReceiptPrintRow(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'receipts',row})} onDelete={(row)=>void deleteRecord('receipts',row)}/>}
-      {activePage === 'issues' && <DocumentTable page="issues" rows={filteredRows('app_issues')} onOpen={(row) => setPrintDoc({kind:'issue',row})} onPrint={() => window.print()} onIssueAction={issueAction} onEdit={(row)=>setEditingRecord({page:'issues',row})} onDelete={(row)=>void deleteRecord('issues',row)} busy={busy}/>}
-      {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} />}
+      {activePage === 'orders' && <DocumentTable page="orders" rows={filteredRows('app_purchase_orders')} onOpen={(row) => setPrintDoc({kind:'po',row})} onPrintPurchase={(row) => setPurchasePrint(row)} onPrintBundle={(row) => setBundlePrint(row)} onPrintBundleV2={(row) => setBundlePrintV2Row(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'orders',row})} onDelete={(row)=>void deleteRecord('orders',row)} auditLogs={data.app_audit_logs ?? []} onAuditNote={(row)=>setNoteTarget({page:'orders',row})}/>}
+      {activePage === 'receipts' && <DocumentTable page="receipts" rows={filteredRows('app_receipts')} onOpen={(row) => setPrintDoc({kind:'receipt',row})} onPrintReceipt={(row) => setReceiptPrintRow(row)} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'receipts',row})} onDelete={(row)=>void deleteRecord('receipts',row)} auditLogs={data.app_audit_logs ?? []} onAuditNote={(row)=>setNoteTarget({page:'receipts',row})}/>}
+      {activePage === 'issues' && <DocumentTable page="issues" rows={filteredRows('app_issues')} onOpen={(row) => setPrintDoc({kind:'issue',row})} onPrint={() => window.print()} onIssueAction={issueAction} onEdit={(row)=>setEditingRecord({page:'issues',row})} onDelete={(row)=>void deleteRecord('issues',row)} auditLogs={data.app_audit_logs ?? []} onAuditNote={(row)=>setNoteTarget({page:'issues',row})} busy={busy}/>}
+      {['supplies','vendors','departments','staff','orders','receipts','issues'].includes(activePage) && <AuditHistoryPanel entity={activePage} logs={data.app_audit_logs ?? []} ready={auditReady}/>}
+      {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} auditLogs={data.app_audit_logs ?? []} />}
       {activePage === 'monthly' && <MonthlyReport data={data} />}
       {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines}/>}
       {activePage === 'issue-report' && <IssueReport issues={data.app_issues ?? []} issueLines={data.app_issue_lines ?? []} movements={data.app_stock_movements ?? []} items={items} departments={data.app_departments ?? []} lots={data.app_lots ?? []}/>}
@@ -426,6 +457,8 @@ function App() {
     {bundlePrint && <PurchaseBundlePrint row={bundlePrint} lines={purchaseLines} items={items} vendors={data.app_vendors ?? []} staff={data.app_staff ?? []} onClose={() => setBundlePrint(null)}/>}
     {bundlePrintV2Row && <PurchaseBundlePrintV2 row={bundlePrintV2Row} lines={purchaseLines} items={items} vendors={data.app_vendors ?? []} staff={data.app_staff ?? []} onClose={() => setBundlePrintV2Row(null)}/>}
     {receiptPrintRow && <ReceiptPrint row={receiptPrintRow} receiptLines={receiptLines} orders={data.app_purchase_orders ?? []} poLines={purchaseLines} items={items} vendors={data.app_vendors ?? []} staff={data.app_staff ?? []} onClose={() => setReceiptPrintRow(null)}/>}
+    {deleteTarget && <ReasonDialog title="ลบรายการ" subtitle={`${labelFor(deleteTarget.page)} · ${recordLabel(deleteTarget.row)}`} hint="รายการจะถูกซ่อนจากระบบและเก็บประวัติไว้ · ต้องระบุเหตุผลทุกครั้ง" confirmLabel="ยืนยันลบ" danger busy={busy} onConfirm={(reason)=>void performDelete(reason)} onClose={()=>setDeleteTarget(null)}/>}
+    {noteTarget && <ReasonDialog title={String(noteTarget.row.status).toUpperCase()==='REVERSED'?'เหตุผลที่กลับรายการ':'เหตุผลที่ยกเลิก'} subtitle={`${labelFor(noteTarget.page)} · ${recordLabel(noteTarget.row)}`} hint="ความเห็นนี้จะแสดงใต้สถานะของเอกสารและในประวัติการลบ/ยกเลิก" confirmLabel="บันทึกเหตุผล" busy={busy} onConfirm={(reason)=>void saveAuditNote(reason)} onClose={()=>setNoteTarget(null)}/>}
     {editingRecord && <EditRecordModal record={editingRecord} items={items} purchaseOrderLines={purchaseLines} receiptLines={receiptLines} groups={data.app_item_groups ?? []} vendors={data.app_vendors ?? []} departments={data.app_departments ?? []} staff={data.app_staff ?? []} warehouses={data.app_warehouses ?? []} uoms={data.app_uoms ?? []} onClose={() => setEditingRecord(null)} onSubmit={saveEdit} busy={busy}/>}
   </div>;
 }
@@ -449,13 +482,13 @@ function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { pag
 <div className="table-wrap"><table className="data-table"><thead><tr>{headers[page].map((x)=><th key={x}>{x}</th>)}<th>สถานะ</th><th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{keys[page].map((key)=>{const v=row[key];return <td key={key}>{key==='units_per_pack'?String(Number(v||1)):key==='reference_price'||key==='purchase_price'?(v!=null?money(v):'—'):v??'—'}</td>})}<td><span className="status-chip">{row.active===false?'ปิดใช้งาน':'ใช้งาน'}</span></td><td className="row-actions"><button type="button" disabled={busy} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button type="button" disabled={busy} className="danger-action" onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></td></tr>)}{visibleRows.length===0&&<tr><td className="empty-row" colSpan={headers[page].length+2}>ยังไม่มีข้อมูลที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} รายการ</span></div></article>;
 }
 
-function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrint, onIssueAction, onEdit, onDelete, busy=false }: { page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; busy?:boolean }) {
+function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrint, onIssueAction, onEdit, onDelete, auditLogs, onAuditNote, busy=false }: { auditLogs?:Row[]; onAuditNote?:(row:Row)=>void; page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; busy?:boolean }) {
   const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','สถานะ']}, receipts:{keys:['doc_no','po_doc_no','vendor_name','received_on','status'],headers:['เลขที่ใบรับเข้า','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','วันที่รับ','สถานะ']}
 , issues:{keys:['doc_no','department_name','requester_name','issued_on','status'],headers:['เลขที่ใบเบิก','หน่วยงาน','ผู้ขอเบิก','วันที่','สถานะ']} };
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
   const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase()));
-  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h)=><th key={h}>{h}</th>)}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=><td key={key} className="doc-col-fit">{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='status'?statusLabel(String(row[key]??'')):row[key]??'—'}</td>)}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
+  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h)=><th key={h}>{h}</th>)}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=><td key={key} className="doc-col-fit">{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>)}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
@@ -495,8 +528,8 @@ const printHtmlInFrame = (html: string) => {
   setTimeout(go, 3500);
 };
 
-function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipts, issues }: {
-  cards: { item: Row; rows: Row[] }[]; fiscalYear: string; displayMode: 'PIECES' | 'MIXED'; uoms: Row[]; receipts: Row[]; issues: Row[];
+function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipts, issues, auditNote }: {
+  cards: { item: Row; rows: Row[] }[]; fiscalYear: string; displayMode: 'PIECES' | 'MIXED'; uoms: Row[]; receipts: Row[]; issues: Row[]; auditNote?: (entity: string, id: string) => string;
 }) {
   const uomMap = new Map(uoms.map((u) => [String(u.id), u]));
   // รูปแบบหน่วยตามรูปตัวอย่าง: "PACK — แพ็ก" (รหัสหน่วย — ชื่อหน่วย)
@@ -546,6 +579,7 @@ function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipt
         ref.push(`เลขใบรับเข้า: ${rec?.doc_no ?? row.doc_no ?? '-'}`);
         ref.push(`Bill number: ${bill || '-'}${bill && billDate ? ` ลงวันที่ ${billDate}` : ''}`);
         ref.push(`บริษัท: ${rec?.vendor_name ?? '-'}`);
+        const nt = auditNote?.('receipts', refKey); if (nt) ref.push(`ความเห็น: ${nt}`);
       } else if (isOpening) {
         if (row.remarks) ref.push(String(row.remarks));
       } else if (isWaste || isAdj) {
@@ -555,6 +589,7 @@ function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipt
         const iss = issues.find((i) => String(i.id) === refKey);
         ref.push(`เลขใบเบิก: ${iss?.doc_no ?? row.doc_no ?? '-'}`);
         ref.push(`หน่วยงานเบิก: ${iss?.department_name ?? '-'}`);
+        const nt = auditNote?.('issues', refKey); if (nt) ref.push(`ความเห็น: ${nt}`);
       }
       const price = (isOpening || isReceipt) && Number(row.unit_cost) > 0 ? `${money(Number(row.unit_cost) * upp)} บาท/Pack` : '-';
       return `<tr class="${cancelled ? 'cx' : ''}">
@@ -601,7 +636,8 @@ tr.cx td{background:#eceeed;color:#777}`;
 }
 
 /* ---------------- Stock Card Component ---------------- */
-function StockCardView({ movements, items, receipts, issues, uoms = [] }: { movements: Row[]; items: Row[]; receipts: Row[]; issues: Row[]; uoms?: Row[] }) {
+function StockCardView({ movements, items, receipts, issues, uoms = [], auditLogs = [] }: { movements: Row[]; items: Row[]; receipts: Row[]; issues: Row[]; uoms?: Row[]; auditLogs?: Row[] }) {
+  const noteOf = (entity: string, id: string) => { const n = latestAuditNote(auditLogs, entity, id); return n ? `${AUDIT_LABEL[n.action] ?? n.action}: ${n.reason}` : ''; };
   const currentYear = Number(fiscalYearFor(today()));
   const [fiscalYear, setFiscalYear] = useState<string>(String(currentYear));
   const [displayMode, setDisplayMode] = useState<'PIECES' | 'MIXED'>('PIECES');
@@ -654,7 +690,7 @@ function StockCardView({ movements, items, receipts, issues, uoms = [] }: { move
     }
     printHtmlInFrame(buildStockCardPrintHtml({
       cards: list.map((item) => ({ item, rows: groupedMovements[String(item.id)] ?? [] })),
-      fiscalYear, displayMode, uoms, receipts, issues,
+      fiscalYear, displayMode, uoms, receipts, issues, auditNote: noteOf,
     }));
   };
 
@@ -807,6 +843,7 @@ function StockCardView({ movements, items, receipts, issues, uoms = [] }: { move
                           <td className="num">{row.unit_cost != null && Number(row.unit_cost) > 0 ? money(row.unit_cost) : '—'}</td>
                           <td style={{ lineHeight: '1.6' }}>
                             <div style={{ fontWeight: isReceipt ? 700 : 500, color: isReceipt ? '#114a3e' : '#222' }}>{refDisplay}</div>
+                            {(() => { const nt = isReceipt ? noteOf('receipts', String(row.source_id || row.reference_id || '')) : (!isOpening && !isWaste && !isAdj ? noteOf('issues', String(row.source_id || row.reference_id || '')) : ''); return nt ? <div className="audit-note">💬 {nt}</div> : null; })()}
                             {row.remarks && !isReceipt && <div className="small-note" style={{ color: '#687870', marginTop: 4, fontSize: '13.5px' }}>{row.remarks}</div>}
                           </td>
                         </tr>
