@@ -615,16 +615,16 @@ const CSS = `
 
 /* ตารางสไตล์ Tahoma 10pt/9pt ตาม PDF ต้นฉบับ (หน้า 2 และ หน้า 4) */
 .pb2-doc table.tb.tb-official{font-family:'TH Sarabun New','Tahoma','Sarabun',sans-serif}
-.pb2-doc table.tb.tb-official th{font-size:15pt!important;font-weight:700!important;padding:3px 4px!important}
-.pb2-doc table.tb.tb-official td{font-size:9pt!important;line-height:1.25!important;padding:2.5px 5px!important}
-.pb2-doc table.tb.tb-official tr.sum-row td{font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:15pt!important;padding:3px 6px!important}
+.pb2-doc table.tb.tb-official th{font-size:12pt!important;font-weight:700!important;padding:3px 4px!important}
+.pb2-doc table.tb.tb-official td{font-size:12pt!important;line-height:1.25!important;padding:2.5px 5px!important}
+.pb2-doc table.tb.tb-official tr.sum-row td{font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:12pt!important;padding:3px 6px!important}
 
 /* ตารางคุมงบประมาณ (หน้า 4) */
 .pb2-doc table.tb.tb-budget th,.pb2-doc table.tb.tb-budget td{font-size:10.5pt!important;font-weight:400!important;padding:2px 4px!important}
 .pb2-doc table.tb.tb-budget th{font-weight:700!important}
 
 /* ตารางรายงานผลการพิจารณา (หน้า 8) */
-.pb2-doc table.tb.tb-consider th{font-size:12.5pt!important;padding:3px 5px!important}
+.pb2-doc table.tb.tb-consider th{font-size:12pt!important;padding:3px 5px!important}
 .pb2-doc table.tb.tb-consider td{font-size:12pt!important;vertical-align:top!important;padding:4px 6px!important}
 .pb2-doc table.tb.tb-consider td.consider-list{font-size:11.5pt!important;line-height:1.3!important}
 
