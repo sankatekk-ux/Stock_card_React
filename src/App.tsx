@@ -40,7 +40,12 @@ const titles: Record<Page, string> = { overview: 'ภาพรวมคลัง
 const today = () => new Date().toISOString().slice(0, 10);
 const addDateDays = (value: string, days: number) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); date.setDate(date.getDate() + Number(days || 0)); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); };
 const fiscalYearFor = (value: string) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); return String(date.getFullYear() + 543 + (date.getMonth() >= 9 ? 1 : 0)); };
-const money = (value: unknown) => Number(value || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// แสดงทศนิยมอย่างน้อย 2 ตำแหน่ง และสูงสุด 3 ตำแหน่ง (เช่น 8,640.00 / 12.345)
+// แสดงเงินเป็นทศนิยม 3 ตำแหน่งเสมอ (เช่น 8,640.000 / 12.345)
+const money = (value: unknown) => Number(value || 0).toLocaleString('th-TH', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const round3 = (n: number) => Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000;
+const fixPrice = (n: number) => Number(n || 0).toFixed(3);
+
 const dateText = (value?: string | null) => value ? new Date(value.slice(0, 10) + 'T00:00:00').toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 const labelFor = (page: Page) => nav.find((item) => item.key === page)?.label ?? page;
 
@@ -91,7 +96,11 @@ function App() {
       const groups = byId(raw.item_groups); const uoms = byId(raw.uoms); const vendors = byId(raw.vendors); const departments = byId(raw.departments); const staff = byId(raw.staff);
       const active = (row: Row) => row.is_deleted !== true && row.is_active !== false;
       const receiptPoIds = new Set(raw.receipts.filter(active).map((row)=>String(row.purchase_order_id??'')).filter(Boolean));
-      const po = raw.purchase_orders.filter(active).map((row) => ({ ...row, has_receipts:receiptPoIds.has(String(row.id)), doc_no: row.purchase_number || row.order_number || row.id, vendor_name: vendors.get(String(row.vendor_id))?.name ?? '—', ordered_on: row.order_date, note: row.remarks }));
+      const po = raw.purchase_orders.filter(active).map((row) => {
+        const pnFromRemarks = String(row.remarks ?? '').match(/Purchase number ที่ระบุ:\s*([^\n]+)/)?.[1]?.trim() || '';
+        const docNo = (pnFromRemarks && pnFromRemarks !== '—') ? pnFromRemarks : (row.purchase_number || row.order_number || row.id);
+        return { ...row, has_receipts:receiptPoIds.has(String(row.id)), purchase_number: docNo, doc_no: docNo, vendor_name: vendors.get(String(row.vendor_id))?.name ?? '—', ordered_on: row.order_date, note: row.remarks };
+      });
       const poMap = byId(po);
       const receipts = raw.receipts.filter(active).map((row) => {
         const linkedPo = poMap.get(String(row.purchase_order_id ?? ''));
@@ -108,7 +117,65 @@ function App() {
   };
 });
 
-      const issues = raw.issues.filter(active).map((row) => ({ ...row, doc_no: row.issue_number || row.id, department_name: departments.get(String(row.department_id))?.name ?? '—', requester_name: staff.get(String(row.requested_by_staff_id))?.full_name ?? '—', issued_on: row.issue_date, note: row.remarks }));
+      const rawPoDateById = new Map(raw.purchase_orders.map((p) => [String(p.id), String(p.order_date ?? p.created_at ?? '')]));
+      const latestPoPackPrice = new Map<string, { price: number; date: string }>();
+      raw.purchase_order_lines.filter(active).forEach((l) => {
+        const itemId = String(l.item_id ?? '');
+        const price = Number(l.unit_price ?? 0);
+        if (!itemId || !(price > 0)) return;
+        const dt = rawPoDateById.get(String(l.purchase_order_id ?? '')) ?? '';
+        const cur = latestPoPackPrice.get(itemId);
+        if (!cur || dt > cur.date) latestPoPackPrice.set(itemId, { price, date: dt });
+      });
+      // ราคาต่อชิ้น = ราคาต่อ pack / จำนวนชิ้นต่อ pack
+      const itemPriceInfo = new Map(raw.items.map((it) => {
+        const id = String(it.id);
+        const remarks = String(it.remarks ?? '');
+        const upp = Number(it.units_per_pack || 0) || Number(remarks.match(/จำนวนต่อแพ็ก:\s*([0-9.]+)/)?.[1] || 0) || 1;
+        const packPrice =
+          latestPoPackPrice.get(id)?.price ||
+          Number(remarks.match(/ราคาต่อแพ็ก:\s*([0-9.]+)/)?.[1] || 0) ||
+          Number(it.standard_cost ?? it.reference_price ?? 0) ||
+          0;
+        const piecePrice = upp > 0 ? packPrice / upp : packPrice;
+        return [id, { upp, packPrice, piecePrice }];
+      }));
+      const pieceCostOf = (itemId: string, rawUnitCost: number) => {
+        const info = itemPriceInfo.get(itemId);
+        if (!info) return rawUnitCost || 0;
+        if (rawUnitCost > 0) {
+          // ถ้าราคาที่บันทึกมาเป็นราคาต่อ pack (เท่ากับ packPrice และมีมากกว่า 1 ชิ้น/pack) ให้หารด้วยจำนวนชิ้น/pack
+          return info.upp > 1 && info.packPrice > 0 && Math.abs(rawUnitCost - info.packPrice) < 0.01
+            ? rawUnitCost / info.upp
+            : rawUnitCost;
+        }
+        return info.piecePrice;
+      };
+      const issueNetFromMovs = new Map<string, number>();
+      raw.stock_movements.filter(active).forEach((m) => {
+        const t = String(m.movement_type ?? '').toUpperCase();
+        if (t.includes('OPENING') || t.includes('RECEIPT') || t.includes('WASTE') || t.includes('ADJUST')) return;
+        const qOut = Number(m.quantity_out ?? 0);
+        const qIn = Number(m.quantity_in ?? 0);
+        const cost = pieceCostOf(String(m.item_id ?? ''), Number(m.unit_cost ?? 0));
+        const refId = String(m.source_id || m.reference_id || '');
+        if (refId) issueNetFromMovs.set(refId, (issueNetFromMovs.get(refId) ?? 0) + (qOut - qIn) * cost);
+      });
+      const issueNetFromLines = new Map<string, number>();
+      raw.issue_lines.filter(active).forEach((l) => {
+        const issId = String(l.issue_id ?? '');
+        if (!issId) return;
+        const qty = Number(l.issued_qty || l.approved_qty || l.requested_qty || l.quantity || 0);
+        const cost = pieceCostOf(String(l.item_id ?? ''), Number(l.unit_cost ?? l.unit_price ?? 0));
+        issueNetFromLines.set(issId, (issueNetFromLines.get(issId) ?? 0) + qty * cost);
+      });
+      const issues = raw.issues.filter(active).map((row) => {
+        const idStr = String(row.id);
+        const movNet = issueNetFromMovs.get(idStr);
+        const lineNet = issueNetFromLines.get(idStr);
+        const netTotal = movNet !== undefined ? movNet : (lineNet !== undefined ? lineNet : Number(row.total_amount ?? row.net_amount ?? 0));
+        return { ...row, doc_no: row.issue_number || row.id, department_name: departments.get(String(row.department_id))?.name ?? '—', requester_name: staff.get(String(row.requested_by_staff_id))?.full_name ?? '—', issued_on: row.issue_date, net_total: round3(netTotal), note: row.remarks };
+      });
       const movements = raw.stock_movements.filter(active).map((row) => {
         const kind = String(row.movement_type ?? '').toUpperCase();
         return { 
@@ -264,26 +331,70 @@ function App() {
     if(page==='vendors') values={name:get('name'),tax_id:get('tax_id')||null,contact_name:get('contact_name')||null,contact_phone:get('phone')||null,address:get('address')||null};
     if(page==='departments') values={code:get('code'),name:get('name'),contact_name:get('contact_name')||null,contact_phone:get('phone')||null};
     if(page==='staff') values={full_name:get('full_name'),position:get('job_title')||null,duty:get('duty')||null};
-    if(page==='orders') { const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n'); values={vendor_id:get('vendor_id'),order_date:get('doc_date'),remarks:[get('remarks'),metadata].filter(Boolean).join('\n\n')||null}; }
+    if(page==='orders') {
+      const cleanRemarks = get('remarks')
+        .split('\n')
+        .filter((line) => !/^(Year ที่ระบุ|Purchase number ที่ระบุ|รหัสโครงการ|ระยะเวลาส่งมอบ|กำหนดส่งมอบ)\s*:/.test(line.trim()))
+        .join('\n')
+        .trim();
+      const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n');
+      values={
+        vendor_id:get('vendor_id'),
+        order_date:get('doc_date'),
+        remarks:[cleanRemarks,metadata].filter(Boolean).join('\n\n')||null
+      };
+    }
     if(page==='receipts') { const receiptMetadata = [`Order_number: ${get('receipt_order_search')}`, `Bill number: ${get('receipt_bill_number') || '—'}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`, ``].join('\n'); values={purchase_order_id:get('purchase_order_id')||null,vendor_id:get('vendor_id')||null,warehouse_id:get('warehouse_id'),receipt_date:get('doc_date'),remarks:[get('remarks'),receiptMetadata].filter(Boolean).join('\n\n')||null}; }
     if(page==='issues') values={department_id:get('department_id'),warehouse_id:get('warehouse_id'),requested_by_staff_id:get('requested_by_staff_id'),issue_date:get('doc_date'),purpose:get('purpose')||null,remarks:get('purpose')||null};
     setBusy(true);setMessage('กำลังบันทึกการแก้ไข…');
     try {
       const {error: headError} = await supabase.rpc('legacy_update_record',{p_entity:page,p_record_id:String(row.id),p_values:values});
       if(headError) throw headError;
-      if(page === 'issues' && get('issue_month')) {
-        const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'issues', p_record_id:String(row.id), p_month:get('issue_month')});
-        if(pmError) throw pmError;
+      if(page === 'issues') {
+        if(get('issue_month')) {
+          const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'issues', p_record_id:String(row.id), p_month:get('issue_month')});
+          if(pmError) throw pmError;
+        }
+        const issueLineCount = Math.max(0, Number(get('issue_line_count') || 0));
+        const newIssueLines = Array.from({length: issueLineCount}, (_, index) => ({
+          item_id: get(`issue_item_id_${index}`),
+          quantity: Number(get(`issue_quantity_${index}`) || 0)
+        })).filter((line) => line.item_id && line.quantity > 0);
+        const {error: delIssueErr} = await supabase.from('issue_lines').delete().eq('issue_id', String(row.id));
+        if(delIssueErr) throw delIssueErr;
+        const sampleIssueLine = (data.app_issue_lines ?? [])[0] ?? {};
+        if(newIssueLines.length > 0) {
+          const makeId = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16); }));
+          const {error: insIssueErr} = await supabase.from('issue_lines').insert(
+            newIssueLines.map((line) => {
+              const rec: Row = {
+                id: makeId(),
+                issue_id: String(row.id),
+                item_id: line.item_id,
+              };
+              if ('requested_qty' in sampleIssueLine || !('quantity' in sampleIssueLine)) rec.requested_qty = line.quantity;
+              if ('approved_qty' in sampleIssueLine) rec.approved_qty = 0;
+              if ('issued_qty' in sampleIssueLine) rec.issued_qty = 0;
+              if ('quantity' in sampleIssueLine && !('requested_qty' in sampleIssueLine)) rec.quantity = line.quantity;
+              return rec;
+            })
+          );
+          if(insIssueErr) throw insIssueErr;
+        }
       }
       if(page === 'orders') {
         const lineCount = Math.max(1, Number(get('line_count') || 1));
         const newLines = Array.from({length: lineCount}, (_, index) => ({
           item_id: get(`item_id_${index}`),
           quantity: Number(get(`quantity_${index}`) || 0),
-          unit_price: Number(get(`unit_price_${index}`) || 0)
+          unit_price: round3(Number(get(`unit_price_${index}`) || 0))
         })).filter((line) => line.item_id);
+        const orderTotal = round3(newLines.reduce((sum, line) => sum + round3(line.quantity * line.unit_price), 0));
         const {error: delError} = await supabase.from('purchase_order_lines').delete().eq('purchase_order_id', String(row.id));
         if(delError) throw delError;
+        const sampleLine = (data.app_purchase_order_lines ?? [])[0] ?? {};
         const unitsPerPackOf = (itemId: string) => {
           const old = (data.app_purchase_order_lines ?? []).find((l) => String(l.purchase_order_id) === String(row.id) && String(l.item_id) === itemId);
           const oldPack = Number(old?.pack_qty ?? 0), oldBase = Number(old?.quantity ?? 0);
@@ -292,20 +403,38 @@ function App() {
         };
         if(newLines.length > 0) {
           const {error: insError} = await supabase.from('purchase_order_lines').insert(
-            newLines.map(line => ({
-              purchase_order_id: String(row.id),
-              item_id: line.item_id,
-              quantity: line.quantity,
-              unit_price: line.unit_price,
-              base_qty: line.quantity * unitsPerPackOf(line.item_id)
-            }))
+            newLines.map(line => {
+              const lineTotal = round3(line.quantity * line.unit_price);
+              const rec: Row = {
+                id: (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16); })),
+                purchase_order_id: String(row.id),
+                item_id: line.item_id,
+                quantity: line.quantity,
+                unit_price: line.unit_price,
+                base_qty: line.quantity * unitsPerPackOf(line.item_id)
+              };
+              if ('line_total' in sampleLine) rec.line_total = lineTotal;
+              if ('total_price' in sampleLine) rec.total_price = lineTotal;
+              if ('amount' in sampleLine) rec.amount = lineTotal;
+              return rec;
+            })
           );
           if(insError) throw insError;
+        }
+        const poPatch: Row = {};
+        if ('purchase_number' in row && get('purchase_number_preview')) poPatch.purchase_number = get('purchase_number_preview');
+        if ('fiscal_year' in row && get('fiscal_year_preview')) poPatch.fiscal_year = Number(get('fiscal_year_preview'));
+        if ('total_amount' in row) poPatch.total_amount = orderTotal;
+        if ('subtotal' in row) poPatch.subtotal = orderTotal;
+        if ('grand_total' in row) poPatch.grand_total = orderTotal;
+        if (Object.keys(poPatch).length > 0) {
+          const {error: poUpdError} = await supabase.from('purchase_orders').update(poPatch).eq('id', String(row.id));
+          if (poUpdError) console.warn('purchase_orders direct update skipped:', poUpdError.message);
         }
       }
       setEditingRecord(null);setMessage('แก้ไขข้อมูลสำเร็จ');await refresh();
     }
-    catch(e){setEditingRecord(null);setMessage(e instanceof Error?`แก้ไขไม่สำเร็จ: ${e.message}`:'แก้ไขไม่สำเร็จ');console.error('saveEdit error:', e);} finally{setBusy(false);}
+    catch(e){const msg=e instanceof Error?e.message:(e&&typeof e==='object'&&'message' in e?String((e as {message?:unknown}).message):'');setEditingRecord(null);setMessage(msg?`แก้ไขไม่สำเร็จ: ${msg}`:'แก้ไขไม่สำเร็จ');console.error('saveEdit error:', e);} finally{setBusy(false);}
   }
   async function deleteRecord(page:Page,row:Row) {
     const tableByPage:Partial<Record<Page,string>>={supplies:'items',vendors:'vendors',departments:'departments',staff:'staff',orders:'purchase_orders',receipts:'receipts',issues:'issues'};
@@ -459,7 +588,7 @@ function App() {
     {receiptPrintRow && <ReceiptPrint row={receiptPrintRow} receiptLines={receiptLines} orders={data.app_purchase_orders ?? []} poLines={purchaseLines} items={items} vendors={data.app_vendors ?? []} staff={data.app_staff ?? []} onClose={() => setReceiptPrintRow(null)}/>}
     {deleteTarget && <ReasonDialog title="ลบรายการ" subtitle={`${labelFor(deleteTarget.page)} · ${recordLabel(deleteTarget.row)}`} hint="รายการจะถูกซ่อนจากระบบและเก็บประวัติไว้ · ต้องระบุเหตุผลทุกครั้ง" confirmLabel="ยืนยันลบ" danger busy={busy} onConfirm={(reason)=>void performDelete(reason)} onClose={()=>setDeleteTarget(null)}/>}
     {noteTarget && <ReasonDialog title={String(noteTarget.row.status).toUpperCase()==='REVERSED'?'เหตุผลที่กลับรายการ':'เหตุผลที่ยกเลิก'} subtitle={`${labelFor(noteTarget.page)} · ${recordLabel(noteTarget.row)}`} hint="ความเห็นนี้จะแสดงใต้สถานะของเอกสารและในประวัติการลบ/ยกเลิก" confirmLabel="บันทึกเหตุผล" busy={busy} onConfirm={(reason)=>void saveAuditNote(reason)} onClose={()=>setNoteTarget(null)}/>}
-    {editingRecord && <EditRecordModal record={editingRecord} items={items} purchaseOrderLines={purchaseLines} receiptLines={receiptLines} groups={data.app_item_groups ?? []} vendors={data.app_vendors ?? []} departments={data.app_departments ?? []} staff={data.app_staff ?? []} warehouses={data.app_warehouses ?? []} uoms={data.app_uoms ?? []} onClose={() => setEditingRecord(null)} onSubmit={saveEdit} busy={busy}/>}
+    {editingRecord && <EditRecordModal record={editingRecord} items={items} purchaseOrderLines={purchaseLines} receiptLines={receiptLines} issueLines={issueLines} groups={data.app_item_groups ?? []} vendors={data.app_vendors ?? []} departments={data.app_departments ?? []} staff={data.app_staff ?? []} warehouses={data.app_warehouses ?? []} uoms={data.app_uoms ?? []} onClose={() => setEditingRecord(null)} onSubmit={saveEdit} busy={busy}/>}
   </div>;
 }
 
@@ -484,11 +613,11 @@ function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { pag
 
 function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrint, onIssueAction, onEdit, onDelete, auditLogs, onAuditNote, busy=false }: { auditLogs?:Row[]; onAuditNote?:(row:Row)=>void; page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; busy?:boolean }) {
   const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','สถานะ']}, receipts:{keys:['doc_no','po_doc_no','vendor_name','received_on','status'],headers:['เลขที่ใบรับเข้า','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','วันที่รับ','สถานะ']}
-, issues:{keys:['doc_no','department_name','requester_name','issued_on','status'],headers:['เลขที่ใบเบิก','หน่วยงาน','ผู้ขอเบิก','วันที่','สถานะ']} };
+, issues:{keys:['doc_no','issued_on','department_name','requester_name','net_total','status'],headers:['เลขที่ใบเบิก','วันที่','หน่วยงาน','ผู้ขอเบิก','ยอดสุทธิ','สถานะ']} };
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
   const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase()));
-  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h)=><th key={h}>{h}</th>)}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=><td key={key} className="doc-col-fit">{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>)}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
+  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];return <th key={h} style={k==='net_total'?{textAlign:'right'}:undefined}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
@@ -990,6 +1119,35 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
     const measure = (qty: number, unitCost: number) => (appliedFilters.mode === 'VALUE' ? qty * unitCost : qty);
 
     // ---------- ต้นทุนต่อหน่วย ----------
+    const poDateMap = new Map(orders.map((p) => [String(p.id), String(p.order_date ?? p.ordered_on ?? p.created_at ?? '')]));
+    const latestPoPackPrice = new Map<string, { price: number; date: string }>();
+    poLines.forEach((l) => {
+      const itemId = String(l.item_id ?? '');
+      const price = Number(l.unit_price ?? 0);
+      if (!itemId || !(price > 0)) return;
+      const dt = poDateMap.get(String(l.purchase_order_id ?? '')) ?? '';
+      const cur = latestPoPackPrice.get(itemId);
+      if (!cur || dt > cur.date) latestPoPackPrice.set(itemId, { price, date: dt });
+    });
+    const itemPieceInfo = (itemId: unknown) => {
+      const id = String(itemId ?? '');
+      const it = itemById.get(id);
+      const remarks = String(it?.remarks ?? '');
+      const upp = Number(it?.units_per_pack || 0) || Number(remarks.match(/จำนวนต่อแพ็ก:\s*([0-9.]+)/)?.[1] || 0) || 1;
+      const packPrice =
+        latestPoPackPrice.get(id)?.price ||
+        Number(remarks.match(/ราคาต่อแพ็ก:\s*([0-9.]+)/)?.[1] || 0) ||
+        firstPositive(it?.reference_price, it?.standard_cost);
+      const piecePrice = upp > 0 ? packPrice / upp : packPrice;
+      return { upp, packPrice, piecePrice };
+    };
+    const issuePieceCost = (itemId: unknown, rawCost: number) => {
+      const { upp, packPrice, piecePrice } = itemPieceInfo(itemId);
+      if (rawCost > 0) {
+        return upp > 1 && packPrice > 0 && Math.abs(rawCost - packPrice) < 0.01 ? rawCost / upp : rawCost;
+      }
+      return piecePrice;
+    };
     const itemCost = (itemId: unknown) => {
       const it = itemById.get(String(itemId));
       return firstPositive(it?.reference_price, it?.standard_cost);
@@ -1042,7 +1200,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
       // StandardCost ต้องมากกว่า 0, UnitPrice ต้องมากกว่าหรือเท่ากับ 0
       if (std <= 0 || actualPrice < 0) return false;
       // UnitPrice <= StandardCost
-      return Math.round(actualPrice * 100) <= Math.round(std * 100);
+      return Math.round(actualPrice * 1000) <= Math.round(std * 1000);
     };
 
   // ---------- ถังรวมยอดรายเดือน ----------
@@ -1096,7 +1254,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
       if (!monthKeys.has(key)) return;
       if (!matchFilter(pick(line.warehouse_id, iss.warehouse_id), line.item_id)) return;
       const qty = num(line.issued_qty, line.total_issued_qty, line.quantity);
-      const cost = num(line.unit_cost, line.unit_price) || itemCost(line.item_id);
+      const cost = issuePieceCost(line.item_id, num(line.unit_cost, line.unit_price));
       add(key, 'issue', measure(qty, cost));
     });
   }
@@ -1111,7 +1269,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
       : undefined;
     const key = m.kind === 'issue' ? periodKey(issueOfMov, m.movement_date) : monthKeyOf(m.movement_date);
     if (!monthKeys.has(key)) return;
-    const cost = getUnitCost(m);
+    const cost = m.kind === 'issue' ? issuePieceCost(m.item_id, num(m.unit_cost)) : getUnitCost(m);
     const inV = measure(num(m.qty_in, m.quantity_in), cost);
     const outV = measure(num(m.qty_out, m.quantity_out), cost);
     switch (m.kind) {
@@ -1602,7 +1760,7 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
   const exportExcel = () => {
     const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const body = report.rows.map((r, i) =>
-      `<tr><td>${i + 1}</td><td>${esc(r.groupCode)}</td><td>${esc(r.work)}</td><td>${r.budget.toFixed(2)}</td><td>${r.price.toFixed(2)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${r.offered.toFixed(2)}</td><td>${esc(r.winner)}</td><td>${r.agreed.toFixed(2)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
+      `<tr><td>${i + 1}</td><td>${esc(r.groupCode)}</td><td>${esc(r.work)}</td><td>${fixPrice(r.budget)}</td><td>${fixPrice(r.price)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${fixPrice(r.offered)}</td><td>${esc(r.winner)}</td><td>${fixPrice(r.agreed)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
     const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`;
     const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1762,7 +1920,7 @@ function IssueReport({ issues, issueLines, movements, items, departments, lots }
 
   const exportExcel = () => {
     const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const body = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.dept)}</td><td>${esc(r.docNo)}</td><td>${dmyBe(r.date)}</td><td>${esc(r.item)}</td><td>${esc(r.lot)}</td><td>${r.price.toFixed(2)}</td><td>${r.qty.toFixed(2)}</td><td>${esc(r.unit)}</td></tr>`).join('');
+    const body = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.dept)}</td><td>${esc(r.docNo)}</td><td>${dmyBe(r.date)}</td><td>${esc(r.item)}</td><td>${esc(r.lot)}</td><td>${fixPrice(r.price)}</td><td>${r.qty.toFixed(3)}</td><td>${esc(r.unit)}</td></tr>`).join('');
     const html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`;
     const url = URL.createObjectURL(new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' }));
     const a = document.createElement('a');
@@ -1854,8 +2012,9 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
   const recalculateOrderTotal = (event: FormEvent<HTMLFormElement>) => {
     if (kind !== 'orders') return;
     const form = new FormData(event.currentTarget);
-    const totals = Array.from({length: lineCount}, (_, index) => Number(form.get(`quantity_${index}`)||0) * Number(form.get(`unit_price_${index}`)||0));
-    setOrderLineTotals(totals); setOrderTotal(totals.reduce((sum, value)=>sum+value, 0));
+    const totals = Array.from({length: lineCount}, (_, index) =>
+      round3(Number(form.get(`quantity_${index}`)||0) * Number(form.get(`unit_price_${index}`)||0)));
+    setOrderLineTotals(totals); setOrderTotal(round3(totals.reduce((sum, value)=>sum+value, 0)));
   };
   useEffect(()=>{
     if(kind!=='supplies'&&kind!=='departments')return;
@@ -1907,7 +2066,7 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
     );
   });
   const modalTitle:Record<NonNullable<ModalKind>,string>={supplies:'เพิ่มรายการพัสดุ/น้ำยา',vendors:'เพิ่มบริษัทผู้ขาย',departments:'เพิ่มหน่วยงาน',staff:'เพิ่มเจ้าหน้าที่',orders:'สร้างใบสั่งซื้อ',receipts:'บันทึกรับเข้าคลัง',issues:'สร้างใบเบิก (ร่าง)',opening:'บันทึกยอดยกมา'};
-  const lineFields=Array.from({length:lineCount},(_,index)=><div className={`wide ${kind==='orders'?'purchase-order-line':''}`} key={index}><div className="order-line-heading"><strong>รายการที่ {index+1}</strong>{kind==='orders'&&lineCount>1&&index===lineCount-1&&<button type="button" className="order-line-remove" onClick={()=>{setLineCount((count)=>Math.max(1,count-1));setOrderLineTotals((totals)=>{const next=totals.slice(0,-1);setOrderTotal(next.reduce((sum,value)=>sum+value,0));return next;});}}>ลบ</button>}</div><div className={kind==='orders'?'order-line-fields':'entry-line-fields'}><label>รายการพัสดุ<SearchableSelect name={`item_id_${index}`} options={items.filter((x)=>x.active!==false).map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}))} placeholder="พิมพ์รหัสหรือชื่อพัสดุ"/></label>{kind==='orders'?<><label>จำนวน (Pack)<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label><label>ราคา / Pack (บาท)<input type="number" name={`unit_price_${index}`} required min="0" step="0.01" defaultValue="0"/></label></>:<><label>จำนวน<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label>{kind==='receipts'&&<><label>ราคาต่อหน่วย (บาท)<input type="number" name={`unit_price_${index}`} min="0" step="0.01" defaultValue="0"/></label><label>เลขที่ Lot<input name={`lot_no_${index}`}/></label><label>วันหมดอายุ<input type="date" name={`expires_on_${index}`}/></label></>}</>}</div>{kind==='orders'&&<div className="order-line-total">รวมรายการ <strong>{money(orderLineTotals[index]??0)}</strong></div>}</div>);
+  const lineFields=Array.from({length:lineCount},(_,index)=><div className={`wide ${kind==='orders'?'purchase-order-line':''}`} key={index}><div className="order-line-heading"><strong>รายการที่ {index+1}</strong>{kind==='orders'&&lineCount>1&&index===lineCount-1&&<button type="button" className="order-line-remove" onClick={()=>{setLineCount((count)=>Math.max(1,count-1));setOrderLineTotals((totals)=>{const next=totals.slice(0,-1);setOrderTotal(next.reduce((sum,value)=>sum+value,0));return next;});}}>ลบ</button>}</div><div className={kind==='orders'?'order-line-fields':'entry-line-fields'}><label>รายการพัสดุ<SearchableSelect name={`item_id_${index}`} options={items.filter((x)=>x.active!==false).map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}))} placeholder="พิมพ์รหัสหรือชื่อพัสดุ"/></label>{kind==='orders'?<><label>จำนวน (Pack)<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label><label>ราคา / Pack (บาท)<input type="number" name={`unit_price_${index}`} required min="0" step="0.001" defaultValue="0"/></label></>:<><label>จำนวน<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label>{kind==='receipts'&&<><label>ราคาต่อหน่วย (บาท)<input type="number" name={`unit_price_${index}`} min="0" step="0.001" defaultValue="0"/></label><label>เลขที่ Lot<input name={`lot_no_${index}`}/></label><label>วันหมดอายุ<input type="date" name={`expires_on_${index}`}/></label></>}</>}</div>{kind==='orders'&&<div className="order-line-total">รวมรายการ <strong>{money(orderLineTotals[index]??0)}</strong></div>}</div>);
 
   const receiptLineFields = poLines.length > 0 ? poLines.map((pl, index) => {
     const item = items.find((x) => String(x.id) === String(pl.item_id));
@@ -2013,11 +2172,11 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
 
       <div>
         <label>ราคามาตรฐาน/ชิ้น (บาท)</label>
-        <input name="reference_price" type="number" min="0" step="0.01" defaultValue="0"/>
+        <input name="reference_price" type="number" min="0" step="0.001" defaultValue="0"/>
       </div>
       <div>
         <label>ราคาต่อแพ็ก (บาท)</label>
-        <input name="pack_price" type="number" min="0" step="0.01" defaultValue="0"/>
+        <input name="pack_price" type="number" min="0" step="0.001" defaultValue="0"/>
       </div>
 
       <div className="wide" style={{marginTop:4}}>
@@ -2032,7 +2191,7 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
     {kind==='vendors'&&<><label className="wide">ชื่อบริษัท<input name="name" required/></label><label>เลขผู้เสียภาษี (schema เดิมเก็บเป็นตัวเลข)<input name="tax_id" inputMode="numeric" pattern="[0-9]*"/></label><p className="small-note wide">ตารางเดิมเก็บเลขผู้เสียภาษีเป็น bigint จึงรักษาเลข 0 นำหน้าไม่ได้ หากเลขเริ่มด้วย 0 ให้เว้นช่องนี้ไว้</p><label>ผู้ติดต่อ<input name="contact_name"/></label><label>โทรศัพท์<input name="phone"/></label><label className="wide">ที่อยู่<textarea name="address" rows={2}/></label></>}
     {kind==='departments'&&<><label>รหัสหน่วยงาน<input name="code" value={generatedCode} readOnly required placeholder={codeLoading?'กำลังสร้างรหัส…':'สร้างรหัสไม่ได้'}/></label><label>ชื่อหน่วยงาน<input name="name" required/></label><label>ผู้ประสานงาน<input name="contact_name"/></label><label>โทรศัพท์<input name="phone"/></label></>}
     {kind==='staff'&&<><label>ชื่อ-นามสกุล<input name="full_name" required/></label><label>ตำแหน่ง<input name="job_title"/></label><label className="wide">หน้าที่<input name="duty"/></label></>}
-    {kind==='orders'&&<><label>Year *<input name="fiscal_year_preview" value={fiscalYear} required inputMode="numeric" onChange={(event)=>{const value=event.target.value;setFiscalYear(value);setPurchaseNumber(`${getNextOrderNumber(value)}/${value}`);}}/></label><label>Order_number<input name="order_number_preview" value={nextOrderNumber} readOnly/></label><label>Purchase number *<input name="purchase_number_preview" value={purchaseNumber} required onChange={(event)=>setPurchaseNumber(event.target.value)}/></label><label>OrderDate *<input type="date" name="doc_date" required value={orderDate} onChange={(event)=>{const value=event.target.value;setOrderDate(value);const year=fiscalYearFor(value);setFiscalYear(year);setPurchaseNumber(`${getNextOrderNumber(year)}/${year}`);setExpectedDeliveryDate(addDateDays(value,deliveryDays));}}/></label><label>รหัสโครงการ<input name="project_code" placeholder="กรอกรหัสโครงการ (ถ้ามี)"/></label><label>ระยะเวลาส่งมอบ (วัน) *<input type="number" name="delivery_days" min="0" step="1" required value={deliveryDays} onChange={(event)=>{const value=Number(event.target.value);setDeliveryDays(value);setExpectedDeliveryDate(addDateDays(orderDate,value));}}/></label><label>กำหนดวันส่งมอบ<input type="date" name="expected_delivery_date" required value={expectedDeliveryDate} onChange={(event)=>setExpectedDeliveryDate(event.target.value)}/></label><label className="wide">บริษัทผู้ขาย *<SearchableSelect name="vendor_id" options={vendors.map((x)=>({value:String(x.id),label:x.name}))} placeholder="พิมพ์ชื่อบริษัทผู้ขาย"/></label><div className="wide purchase-lines-heading"><strong>รายการสินค้า *</strong><span>ระบุจำนวนและราคาเป็น Pack</span></div>{lineFields}<div className="wide purchase-order-total">ยอดรวมใบสั่งซื้อ <strong>{money(orderTotal)} บาท</strong></div><label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label><p className="small-note wide">Year และ Purchase number ที่กรอกจะเก็บในหมายเหตุ ส่วนเลขทางการยังสร้างจากฐานข้อมูลเพื่อป้องกันเลขซ้ำ · รหัสโครงการและข้อมูลส่งมอบก็เก็บในหมายเหตุเช่นกัน</p></>}
+    {kind==='orders'&&<><label>Year *<input name="fiscal_year_preview" value={fiscalYear} required inputMode="numeric" onChange={(event)=>{const value=event.target.value;setFiscalYear(value);setPurchaseNumber(`${getNextOrderNumber(value)}/${value}`);}}/></label><label>Order_number<input name="order_number_preview" value={nextOrderNumber} readOnly/></label><label>เลขที่ใบสั่งซื้อ *<input name="purchase_number_preview" value={purchaseNumber} required onChange={(event)=>setPurchaseNumber(event.target.value)}/></label><label>OrderDate *<input type="date" name="doc_date" required value={orderDate} onChange={(event)=>{const value=event.target.value;setOrderDate(value);const year=fiscalYearFor(value);setFiscalYear(year);setPurchaseNumber(`${getNextOrderNumber(year)}/${year}`);setExpectedDeliveryDate(addDateDays(value,deliveryDays));}}/></label><label>รหัสโครงการ<input name="project_code" placeholder="กรอกรหัสโครงการ (ถ้ามี)"/></label><label>ระยะเวลาส่งมอบ (วัน) *<input type="number" name="delivery_days" min="0" step="1" required value={deliveryDays} onChange={(event)=>{const value=Number(event.target.value);setDeliveryDays(value);setExpectedDeliveryDate(addDateDays(orderDate,value));}}/></label><label>กำหนดวันส่งมอบ<input type="date" name="expected_delivery_date" required value={expectedDeliveryDate} onChange={(event)=>setExpectedDeliveryDate(event.target.value)}/></label><label className="wide">บริษัทผู้ขาย *<SearchableSelect name="vendor_id" options={vendors.map((x)=>({value:String(x.id),label:x.name}))} placeholder="พิมพ์ชื่อบริษัทผู้ขาย"/></label><div className="wide purchase-lines-heading"><strong>รายการสินค้า *</strong><span>ระบุจำนวนและราคาเป็น Pack</span></div>{lineFields}<div className="wide purchase-order-total">ยอดรวมใบสั่งซื้อ <strong>{money(orderTotal)} บาท</strong></div><label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label><p className="small-note wide">Year และ Purchase number ที่กรอกจะเก็บในหมายเหตุ ส่วนเลขทางการยังสร้างจากฐานข้อมูลเพื่อป้องกันเลขซ้ำ · รหัสโครงการและข้อมูลส่งมอบก็เก็บในหมายเหตุเช่นกัน</p></>}
     {kind==='receipts'&&<><label className="wide">Order_number *<select name="purchase_order_id" required defaultValue="" onChange={(event)=>{const pid=event.target.value;setPoLines(pid?(purchaseOrderLines??[]).filter((l)=>String(l.purchase_order_id)===pid):[]);setLineCount(pid?Math.max(1,(purchaseOrderLines??[]).filter((l)=>String(l.purchase_order_id)===pid).length):1);}}><option value="">— เลือกใบสั่งซื้อ —</option>{orders.filter((x)=>x.status!=='POSTED'&&x.status!=='CANCELLED').map((x)=><option key={x.id} value={x.id}>{x.purchase_number ?? x.order_number ?? x.id} · {x.vendor_name}</option>)}</select></label><label className="wide">Bill number *<input name="receipt_bill_number" placeholder="เลขที่บิล" required/></label><label>ปีงบประมาณ พศ.<input name="receipt_fiscal_year" type="number" min="0" step="1" defaultValue="2570"/></label><label className="wide">ประเภทการรับ<select name="receipt_type" defaultValue="ซื้อ"><option value="ซื้อ">ซื้อ</option><option value="เช่า">เช่า</option></select></label>{warehouseSelect}<label>วันที่ตรวจรับ<input type="date" name="doc_date" required value={receiptDate} onChange={(e)=>{const d=e.target.value;setReceiptDate(d);if(!d)return;const b=fyMonthBounds(Number(fiscalYearFor(d)));if(!receiptMonthTouched||(b.min&&receiptMonth<b.min)||(b.max&&receiptMonth>b.max))setReceiptMonth(d.slice(0,7));}}/></label><label>เดือน *<input name="receipt_month" type="month" required value={receiptMonth} min={receiptBounds.min} max={receiptBounds.max} title="เดือนที่นับในรายงานประจำเดือน เปลี่ยนจากวันที่ได้ แต่ต้องอยู่ในปีงบประมาณเดียวกัน" onChange={(e)=>{setReceiptMonth(e.target.value);setReceiptMonthTouched(true);}}/></label><div className="wide purchase-lines-heading" style={{marginTop:10}}><strong>รายการสินค้าตรวจรับ *</strong><span>ระบบดึงรายการจากใบสั่งซื้อที่เลือกโดยอัตโนมัติ</span></div><div className="wide table-wrap" style={{border:'1px solid #e2e8e4',borderRadius:8,overflow:'hidden',marginBottom:12}}><table className="data-table" style={{width:'100%',margin:0}}><thead><tr><th style={{textAlign:'center',width:'40px'}}>#</th><th>รายการสินค้า</th><th style={{textAlign:'center',width:'130px'}}>จำนวนซื้อ (Pack)</th><th style={{textAlign:'center',width:'140px'}}>จำนวนรับ (Pack)</th><th style={{width:'140px'}}>Lot</th><th style={{width:'160px'}}>วันหมดอายุ</th></tr></thead><tbody>{receiptLineFields}</tbody></table></div><label className="wide">หมายเหตุ<textarea name="note" rows={2} placeholder="ระบุหมายเหตุเพิ่มเติม (ถ้ามี)"/></label></>}
 
     {kind==='issues'&&<>
@@ -2061,23 +2220,42 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
   </div>
   <div className="wide issue-summary">ระบบจะสร้างใบเบิกและ Stock Card ตามรายการที่ระบุ • จำนวนรายการ {lineCount} รายการ</div>
 </>}
-    {kind==='opening'&&<><label>วันที่ยอดยกมา<input type="date" name="doc_date" required defaultValue={today()}/></label>{warehouseSelect}<label>ต้นทุนต่อหน่วย (บาท)<input type="number" name="unit_cost" min="0" step="0.01" defaultValue="0"/></label>{lineFields}<label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label></>}
+    {kind==='opening'&&<><label>วันที่ยอดยกมา<input type="date" name="doc_date" required defaultValue={today()}/></label>{warehouseSelect}<label>ต้นทุนต่อหน่วย (บาท)<input type="number" name="unit_cost" min="0" step="0.001" defaultValue="0"/></label>{lineFields}<label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label></>}
     </div>{kind==='departments'&&<p className="small-note">{codeLoading?'กำลังจองรหัสอัตโนมัติ…':codeError||`ระบบสร้างรหัส DEPT ให้อัตโนมัติ`}</p>}{['orders','issues'].includes(kind)&&<button type="button" className="action-btn" style={{marginTop:10}} onClick={()=>{setLineCount((count)=>count+1);if(kind==='orders')setOrderLineTotals((totals)=>[...totals,0]);}}><Plus size={14}/>{kind==='orders'?'เพิ่มรายการสินค้า':'เพิ่มรายการอีกบรรทัด'}</button>}{kind==='issues'&&<p className="small-note">ใบเบิกจะเริ่มเป็น DRAFT ไม่ตัดยอดคงคลัง การตัดยอดทำเมื่ออนุมัติและกด “จ่ายของ” เท่านั้น</p>}{(kind==='receipts'||kind==='opening')&&<p className="small-note">ระบบจะบันทึกเอกสาร รายการ และ stock movement ในธุรกรรมเดียวกัน</p>}<div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>ยกเลิก</button><button className="button button-primary" disabled={busy||codeLoading||((kind==='supplies'||kind==='departments')&&(!generatedCode||Boolean(codeError)))} type="submit">{busy?'กำลังบันทึก…':'บันทึก'}</button></div></form></section></div>;
 }
-function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, groups, vendors, departments, staff, warehouses, uoms, onClose, onSubmit, busy }: { record:{page:Page;row:Row}; items:Row[]; purchaseOrderLines:Row[]; receiptLines:Row[]; groups:Row[]; vendors:Row[]; departments:Row[]; staff:Row[]; warehouses:Row[]; uoms:Row[]; onClose:()=>void; onSubmit:(event:FormEvent<HTMLFormElement>)=>void; busy:boolean }) {
+function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, issueLines = [], groups, vendors, departments, staff, warehouses, uoms, onClose, onSubmit, busy }: { record:{page:Page;row:Row}; items:Row[]; purchaseOrderLines:Row[]; receiptLines:Row[]; issueLines?:Row[]; groups:Row[]; vendors:Row[]; departments:Row[]; staff:Row[]; warehouses:Row[]; uoms:Row[]; onClose:()=>void; onSubmit:(event:FormEvent<HTMLFormElement>)=>void; busy:boolean }) {
   const {page,row}=record;
-  const [editLines, setEditLines] = useState<{id?: string; item_id: string; quantity: number; unit_price: number}[]>([]);
+  const [editLines, setEditLines] = useState<{id?: string; item_id: string; quantity: string; unit_price: string}[]>([]);
   useEffect(() => {
-    if(page === 'orders') {
+    if (page === 'orders') {
       const poLines = (purchaseOrderLines ?? []).filter((l) => String(l.purchase_order_id) === String(row.id));
       setEditLines(poLines.map((l) => ({
         id: String(l.id ?? ''),
         item_id: String(l.item_id ?? ''),
-        quantity: Number(l.pack_qty ?? l.quantity ?? 0),
-        unit_price: Number(l.unit_price ?? 0)
+        quantity: String(Number(l.pack_qty ?? l.quantity ?? 0)),
+        unit_price: String(Number(l.unit_price ?? 0)),
       })));
     }
   }, [page, row.id, purchaseOrderLines]);
+
+  const updateEditLine = (i: number, patch: Partial<{ item_id: string; quantity: string; unit_price: string }>) =>
+    setEditLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+
+  const [editIssueLines, setEditIssueLines] = useState<{id?: string; item_id: string; quantity: string}[]>([]);
+  useEffect(() => {
+    if (page === 'issues') {
+      const iLines = (issueLines ?? []).filter((l) => String(l.issue_id) === String(row.id));
+      setEditIssueLines(iLines.map((l) => ({
+        id: String(l.id ?? ''),
+        item_id: String(l.item_id ?? ''),
+        quantity: String(Number(l.quantity ?? l.requested_qty ?? l.issued_qty ?? 0)),
+      })));
+    }
+  }, [page, row.id, issueLines]);
+
+  const updateEditIssueLine = (i: number, patch: Partial<{ item_id: string; quantity: string }>) =>
+    setEditIssueLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+
   const field=(label:string,name:string,value:unknown,props:Record<string,unknown>={})=><label>{label}<input name={name} defaultValue={value==null?'':String(value)} {...props}/></label>;
   const select=(label:string,name:string,value:unknown,options:Row[],text:(option:Row)=>string)=><label>{label}<select name={name} defaultValue={value==null?'':String(value)}><option value="">— เลือก —</option>{options.map((option)=><option key={option.id} value={option.id}>{text(option)}</option>)}</select></label>;
   const title:Partial<Record<Page,string>>={supplies:'แก้ไขรายการน้ำยา',vendors:'แก้ไขบริษัทผู้ขาย',departments:'แก้ไขหน่วยงานเบิก',staff:'แก้ไขเจ้าหน้าที่',orders:'แก้ไขใบสั่งซื้อ (ฉบับร่าง)',receipts:'แก้ไขใบรับเข้า (ฉบับร่าง)',issues:'แก้ไขใบเบิกจ่าย (ฉบับร่าง)'};
@@ -2176,11 +2354,11 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, grou
 
         <div>
           <label>ราคามาตรฐาน/ชิ้น</label>
-          <input name="reference_price" type="number" min="0" step="0.01" defaultValue={row.reference_price ?? row.standard_cost ?? 0}/>
+          <input name="reference_price" type="number" min="0" step="0.001" defaultValue={row.reference_price ?? row.standard_cost ?? 0}/>
         </div>
         <div>
           <label>ราคาต่อแพ็ก</label>
-          <input name="pack_price" type="number" min="0" step="0.01" defaultValue={packPrice}/>
+          <input name="pack_price" type="number" min="0" step="0.001" defaultValue={packPrice}/>
         </div>
 
         <div className="wide" style={{marginTop:4}}>
@@ -2206,7 +2384,9 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, grou
     const deliveryDays = parseMeta('ระยะเวลาส่งมอบ') || String(row.delivery_days??'') || '60';
     const expectedDeliveryDate = parseMeta('กำหนดส่งมอบ') || String(row.expected_delivery_date??'') || '';
     const orderDate = row.order_date ?? row.ordered_on ?? today();
-    const lineTotal = editLines.reduce((sum, l) => sum + l.quantity * l.unit_price, 0);
+    // คำนวณ lineTotal ให้ปัดเศษ 3 ตำแหน่งเสมอ
+    const lineTotal = round3(editLines.reduce((sum, l) => sum + round3(Number(l.quantity || 0) * Number(l.unit_price || 0)), 0));
+
     fields = <>
       <label>Year *<input name="fiscal_year_preview" defaultValue={fiscalYear} required inputMode="numeric"/></label>
       <label>Order_number<input name="order_number_preview" defaultValue={String(row.order_number??'')} readOnly/></label>
@@ -2228,12 +2408,25 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, grou
               <tr key={line.id ?? i}>
                 <td>{i+1}</td>
                 <td>
-                  <input type="hidden" name={`item_id_${i}`} value={line.item_id}/>
-                  {item?.name ?? line.item_id}
+                  {line.item_id ? (
+                    <>
+                      <input type="hidden" name={`item_id_${i}`} value={line.item_id}/>
+                      {item?.name ?? line.item_id}
+                    </>
+                  ) : (
+                    <SearchableSelect
+                      name={`item_id_${i}`}
+                      options={items.filter((x) => x.active !== false).map((x) => ({ value: String(x.id), label: `${x.code} · ${x.name} (${x.unit})` }))}
+                      placeholder="พิมพ์รหัสหรือชื่อพัสดุ"
+                      onChange={(val) => updateEditLine(i, { item_id: val })}
+                    />
+                  )}
                 </td>
-                <td><input type="number" name={`quantity_${i}`} defaultValue={qty} required min="1" step="1"/></td>
-                <td><input type="number" name={`unit_price_${i}`} defaultValue={price} required min="0" step="0.01"/></td>
-                <td>{money(qty * price)}</td>
+                <td><input type="number" name={`quantity_${i}`} value={qty} required min="1" step="1"
+                  onChange={(e) => updateEditLine(i, { quantity: e.target.value })}/></td>
+                <td><input type="number" name={`unit_price_${i}`} value={price} required min="0" step="0.001"
+                  onChange={(e) => updateEditLine(i, { unit_price: e.target.value })}/></td>
+                <td className="num">{money(round3(Number(qty || 0) * Number(price || 0)))}</td>
                 <td><button type="button" className="danger-action" onClick={() => { setEditLines(editLines.filter((_, idx) => idx !== i)); }}><Trash2 size={13}/></button></td>
               </tr>
             );
@@ -2241,14 +2434,77 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, grou
         </table>
       </div>
       <div className="wide">
-        <button type="button" className="action-btn" onClick={() => { setEditLines([...editLines, {item_id: '', quantity: 1, unit_price: 0}]); }}><Plus size={14}/>เพิ่มรายการสินค้า</button>
+        <button type="button" className="action-btn" onClick={() => { setEditLines([...editLines, {item_id: '', quantity: '1', unit_price: '0'}]); }}><Plus size={14}/>เพิ่มรายการสินค้า</button>
       </div>
       <div className="wide purchase-order-total">ยอดรวมใบสั่งซื้อ <strong>{money(lineTotal)} บาท</strong></div>
       <label className="wide">หมายเหตุ<textarea name="remarks" rows={3} defaultValue={remarks}/></label>
       <p className="small-note wide">การแก้ไขนี้ปรับข้อมูลส่วนหัวและรายการสินค้าได้สำหรับใบสั่งซื้อฉบับร่างที่ยังไม่มีใบรับเข้าเชื่อมโยง</p>
     </>;
   }
-  if(page==='issues') fields=<>{select('หน่วยงานผู้เบิก','department_id',row.department_id,departments,(x)=>x.name)}{select('คลัง','warehouse_id',row.warehouse_id,warehouses,(x)=>x.name)}{select('ผู้ขอเบิก','requested_by_staff_id',row.requested_by_staff_id,staff,(x)=>x.full_name)}{field('วันที่ขอเบิก','doc_date',row.issue_date??row.issued_on,{type:'date',required:true})}{field('เดือน *','issue_month',periodKey(row,row.issue_date??row.issued_on),{type:'month',required:true,...fyMonthBounds(Number(row.fiscal_year)),title:'เดือนที่นับในรายงานประจำเดือน'})}<label className="wide">วัตถุประสงค์/หมายเหตุ<textarea name="purpose" rows={3} defaultValue={row.purpose??row.remarks??row.note??''}/></label><p className="small-note wide">การแก้ไขนี้ปรับข้อมูลส่วนหัวเท่านั้น รายการพัสดุเดิมจะคงเดิม · แก้ไขได้เฉพาะ DRAFT</p></>;
+  if(page==='issues') {
+    const issueDocDate = String(row.issue_date ?? row.issued_on ?? '').slice(0, 10);
+    fields = <>
+      {select('หน่วยงานผู้เบิก','department_id',row.department_id,departments,(x)=>x.name)}
+      {select('คลัง','warehouse_id',row.warehouse_id,warehouses,(x)=>x.name)}
+      {select('ผู้ขอเบิก','requested_by_staff_id',row.requested_by_staff_id,staff,(x)=>x.full_name)}
+      {field('วันที่ขอเบิก','doc_date',issueDocDate,{type:'date',required:true})}
+      {field('เดือน *','issue_month',periodKey(row,issueDocDate),{type:'month',required:true,...fyMonthBounds(Number(row.fiscal_year)),title:'เดือนที่นับในรายงานประจำเดือน'})}
+      <input type="hidden" name="issue_line_count" value={editIssueLines.length}/>
+      <div className="wide purchase-lines-heading"><strong>รายการน้ำยา / พัสดุที่เบิก *</strong><span>แก้ไข เพิ่ม หรือลบรายการได้สำหรับใบเบิกฉบับร่าง</span></div>
+      <div className="wide purchase-order-lines" style={{overflow:'visible'}}>
+        <table className="po-edit-table">
+          <thead><tr><th style={{width:'40px'}}>#</th><th>รายการพัสดุ / น้ำยา</th><th style={{width:'110px'}}>หน่วยนับ</th><th style={{width:'120px'}}>จำนวนเบิก</th><th style={{width:'60px'}}>คำสั่ง</th></tr></thead>
+          <tbody>{editIssueLines.map((line, i) => {
+            const item = items.find((x) => String(x.id) === String(line.item_id));
+            return (
+              <tr key={line.id || i}>
+                <td>{i + 1}</td>
+                <td>
+                  {line.item_id ? (
+                    <>
+                      <input type="hidden" name={`issue_item_id_${i}`} value={line.item_id}/>
+                      {item ? `${item.code ? `${item.code} · ` : ''}${item.name}` : line.item_id}
+                    </>
+                  ) : (
+                    <SearchableSelect
+                      name={`issue_item_id_${i}`}
+                      options={items.filter((x) => x.active !== false).map((x) => ({ value: String(x.id), label: `${x.code} · ${x.name} (${x.unit})` }))}
+                      placeholder="พิมพ์รหัสหรือชื่อพัสดุ/น้ำยา"
+                      onChange={(val) => updateEditIssueLine(i, { item_id: val })}
+                    />
+                  )}
+                </td>
+                <td>{item?.unit ?? '—'}</td>
+                <td>
+                  <input
+                    type="number"
+                    name={`issue_quantity_${i}`}
+                    value={line.quantity}
+                    required
+                    min="1"
+                    step="1"
+                    onChange={(e) => updateEditIssueLine(i, { quantity: e.target.value })}
+                  />
+                </td>
+                <td>
+                  <button type="button" className="danger-action" onClick={() => setEditIssueLines(editIssueLines.filter((_, idx) => idx !== i))}>
+                    <Trash2 size={13}/>
+                  </button>
+                </td>
+              </tr>
+            );
+          })}{editIssueLines.length === 0 && <tr><td colSpan={5} className="empty-row">ไม่พบรายการน้ำยา</td></tr>}</tbody>
+        </table>
+      </div>
+      <div className="wide">
+        <button type="button" className="action-btn" onClick={() => setEditIssueLines([...editIssueLines, { item_id: '', quantity: '1' }])}>
+          <Plus size={14}/>เพิ่มรายการน้ำยา
+        </button>
+      </div>
+      <label className="wide">วัตถุประสงค์/หมายเหตุ<textarea name="purpose" rows={3} defaultValue={row.purpose??row.remarks??row.note??''}/></label>
+      <p className="small-note wide">การแก้ไขนี้ปรับข้อมูลส่วนหัวและรายการน้ำยาได้สำหรับใบเบิกฉบับร่าง (DRAFT)</p>
+    </>;
+  }
   if(page==='receipts') {
     const remarks = String(row.remarks??row.note??'');
     const parseMeta = (label:string) => { const m = remarks.match(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*:\\s*([^\\n]+)')); return m ? m[1].trim() : ''; };
@@ -2353,7 +2609,7 @@ function DocumentModal({ kind, row, items, lines, onClose, onPurchasePrint, onBu
   const documentNumber=row.doc_no??'—';
   const person=kind==='po'?row.vendor_name:kind==='issue'?row.department_name:row.vendor_name;
   return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className="modal" style={{maxWidth:900,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-actions no-print" style={{justifyContent:'space-between',marginTop:0}}><strong>{title} · {documentNumber}</strong><div className="simple-actions">{kind==='po'&&onPurchasePrint&&<button className="action-btn action-primary" onClick={onPurchasePrint}><Printer size={14}/>พิมพ์แบบจัดจ้าง</button>}{kind==='po'&&onBundlePrint&&<button className="action-btn action-primary" onClick={onBundlePrint}><Printer size={14}/>พิมพ์ใบจัดซื้อ</button>}{kind==='po'&&onBundlePrintV2&&<button className="action-btn action-primary" onClick={onBundlePrintV2}><Printer size={14}/>พิมพ์ใบจัดซื้อVer2</button>}{kind==='receipt'&&onReceiptPrint&&<button className="action-btn action-primary" onClick={onReceiptPrint}><Printer size={14}/>พิมพ์ใบตรวจรับ</button>}{kind==='issue'&&<button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button>}<button className="action-btn" onClick={onClose}>ปิด</button></div>
-</div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div><p>หมายเหตุ: {row.note??'—'}</p><div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
+  </div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div><p>หมายเหตุ: {row.note??'—'}</p><div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
 }
-
+  
 export default App;

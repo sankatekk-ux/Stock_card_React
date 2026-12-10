@@ -39,8 +39,8 @@ const DEFAULT_SETTINGS: Settings = {
 /* ---------- helpers ---------- */
 const TH_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
 const th = (v: unknown) => String(v ?? '').replace(/[0-9]/g, (d) => TH_DIGITS[Number(d)]);
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const money = (v: unknown) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000; // ราคา/ยอดเงินเก็บทศนิยมได้ 3 ตำแหน่ง
+const money = (v: unknown) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const m2 = (v: unknown) => th(money(v));
 const TH_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 const toDate = (v: string) => new Date(v.slice(0, 10) + 'T00:00:00');
@@ -123,12 +123,12 @@ export default function PurchaseBundlePrintV2({ row, lines, items, vendors, staf
       const price = Number(l.unit_price ?? 0);
       const unit = String(l.unit ?? l.pack_unit ?? item?.pack_unit ?? item?.unit ?? item?.unit_name ?? 'หน่วย');
       const lastPrice = l.last_price ? m2(l.last_price) : '-';
-      return { name: th(item?.name ?? String(l.item_id)), qty, unit, price, amount: round2(qty * price), lastPrice };
+      return { name: th(item?.name ?? String(l.item_id)), qty, unit, price, amount: round3(qty * price), lastPrice };
     }), [lines, items, row.id]);
 
-  const total = round2(docLines.reduce((sum, l) => sum + l.amount, 0));
-  const subtotal = round2((total * 100) / 107);
-  const vat = round2(total - subtotal);
+  const total = round3(docLines.reduce((sum, l) => sum + l.amount, 0));
+  const subtotal = round3((total * 100) / 107);
+  const vat = round3(total - subtotal);
   const n = th(docLines.length);
   const totalText = `${m2(total)} บาท (${bahtText(total)})`;
   const itemNames = docLines.map((l) => l.name).join(', ');

@@ -30,9 +30,9 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 /* ---------- helpers ---------- */
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000; // ราคา/ยอดเงินเก็บทศนิยมได้ 3 ตำแหน่ง
 const money = (v: unknown) =>
-  Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 const TH_MONTHS = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -223,12 +223,12 @@ export default function ReceiptPrint({
         name: item?.name ?? String(l.item_id),
         qty,
         price,
-        amount: round2(qty * price),
+        amount: round3(qty * price),
       };
     });
   }, [receiptLines, row.id, row.purchase_order_id, items, poLines]);
 
-  const total = round2(docLines.reduce((sum, l) => sum + l.amount, 0));
+  const total = round3(docLines.reduce((sum, l) => sum + l.amount, 0));
   const itemCount = docLines.length;
   const docCode = String(row.doc_no || row.receipt_number || row.id || 'GR');
 

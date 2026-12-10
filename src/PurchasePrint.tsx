@@ -47,8 +47,8 @@ const STORE_KEY = 'labstock.purchasePrint.v1';
 
 /* ───────────── ตัวช่วยตัวเลข/วันที่ภาษาไทย ───────────── */
 const thd = (v: string | number) => String(v).replace(/\d/g, (d) => '๐๑๒๓๔๕๖๗๘๙'[Number(d)]);
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const m2 = (n: number) => thd(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000; // ราคา/ยอดเงินเก็บทศนิยมได้ 3 ตำแหน่ง
+const m2 = (n: number) => thd(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 }));
 const qtyTh = (n: number) => thd(Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }));
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
 const MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -91,14 +91,14 @@ function bahtText(amount: number): string {
 /* ───────────── คำนวณยอดเงิน ───────────── */
 type Calc = { rows: { name: string; qty: number; unit: string; price: number; amount: number }[]; sum: number; subtotal: number; vatAmt: number; total: number };
 function calc(rows: Calc['rows'], vat: Vat): Calc {
-  const sum = round2(rows.reduce((s, r) => s + r.amount, 0));
+  const sum = round3(rows.reduce((s, r) => s + r.amount, 0));
   if (vat === 'included') {
-    const subtotal = round2(sum / 1.07);
-    return { rows, sum, subtotal, vatAmt: round2(sum - subtotal), total: sum };
+    const subtotal = round3(sum / 1.07);
+    return { rows, sum, subtotal, vatAmt: round3(sum - subtotal), total: sum };
   }
   if (vat === 'excluded') {
-    const vatAmt = round2(sum * 0.07);
-    return { rows, sum, subtotal: sum, vatAmt, total: round2(sum + vatAmt) };
+    const vatAmt = round3(sum * 0.07);
+    return { rows, sum, subtotal: sum, vatAmt, total: round3(sum + vatAmt) };
   }
   return { rows, sum, subtotal: sum, vatAmt: 0, total: sum };
 }
@@ -358,7 +358,7 @@ export default function PurchasePrintModal({ row, lines, items, vendors, staff, 
       const item = items.find((x) => String(x.id) === String(l.item_id));
       const qty = Number(l.pack_qty ?? l.quantity ?? 0);
       const price = Number(l.unit_price ?? 0);
-      return { name: String(item?.name ?? l.item_id ?? ''), qty, unit: 'Pack', price, amount: round2(qty * price) };
+      return { name: String(item?.name ?? l.item_id ?? ''), qty, unit: 'Pack', price, amount: round3(qty * price) };
     });
     return calc(rows, S.vat);
   }, [poLines, items, S.vat]);
