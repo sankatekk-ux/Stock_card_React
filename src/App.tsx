@@ -275,7 +275,7 @@ function App() {
       else if (modal === 'departments') ({ error } = await supabase.rpc('legacy_create_department', { p_code: get('code'), p_name: get('name'), p_contact_name: get('contact_name') || null, p_phone: get('phone') || null }));
       else if (modal === 'staff') ({ error } = await supabase.rpc('legacy_create_staff', { p_full_name: get('full_name'), p_position: get('job_title') || null, p_duty: get('duty') || null }));
       else if (modal === 'orders') { const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n'); ({ error } = await supabase.rpc('legacy_create_purchase_order', { p_vendor_id: get('vendor_id'), p_ordered_on: get('doc_date'), p_note: [get('note'), metadata].filter(Boolean).join('\n\n'), p_lines: lines })); }
-      else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const receiptMetadata = [`Order_number: ${get('receipt_order_search')}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month')); }
+      else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const selectedPo = (data.app_purchase_orders ?? []).find((o) => String(o.id) === get('purchase_order_id')); const receiptOrderLabel = selectedPo ? String(selectedPo.doc_no ?? selectedPo.purchase_number ?? selectedPo.order_number ?? '') : get('receipt_order_search'); const receiptMetadata = [`Order_number: ${receiptOrderLabel}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month')); }
       else if (modal === 'issues') { 
         const issueLines = Array.from({ length: lineCount }, (_, index) => ({
           item_id: get(`issue_item_id_${index}`), 
@@ -344,10 +344,30 @@ function App() {
         remarks:[cleanRemarks,metadata].filter(Boolean).join('\n\n')||null
       };
     }
-    if(page==='receipts') { const receiptMetadata = [`Order_number: ${get('receipt_order_search')}`, `Bill number: ${get('receipt_bill_number') || '—'}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`, ``].join('\n'); values={purchase_order_id:get('purchase_order_id')||null,vendor_id:get('vendor_id')||null,warehouse_id:get('warehouse_id'),receipt_date:get('doc_date'),remarks:[get('remarks'),receiptMetadata].filter(Boolean).join('\n\n')||null}; }
+    if(page==='receipts') {
+      // แก้ได้เฉพาะส่วนหัว (วันที่รับ / เลขที่บิล / หมายเหตุ) — ไม่แตะรายการสินค้า คลัง หรือใบสั่งซื้อ
+      const cleanReceiptRemarks = get('remarks')
+        .split('\n')
+        .filter((line) => !/^(Order_number|Bill number|เลขโครงการ พศ\.|เลขที่|เดือน)\s*:/.test(line.trim()))
+        .join('\n')
+        .trim();
+      const originalOrderNumber = (row.po_doc_no && row.po_doc_no !== '—' ? String(row.po_doc_no) : (String(row.remarks??row.note??'').match(/Order_number[ \t]*:[ \t]*([^\n]+)/)?.[1] ?? get('receipt_order_search'))).trim();
+      const receiptMetadata = [`Order_number: ${originalOrderNumber}`, `Bill number: ${get('receipt_bill_number') || '—'}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, get('receipt_month') ? `เดือน: ${get('receipt_month')}` : ''].filter(Boolean).join('\n');
+      values={receipt_date:get('doc_date'),remarks:[cleanReceiptRemarks,receiptMetadata].filter(Boolean).join('\n\n')||null};
+    }
     if(page==='issues') values={department_id:get('department_id'),warehouse_id:get('warehouse_id'),requested_by_staff_id:get('requested_by_staff_id'),issue_date:get('doc_date'),purpose:get('purpose')||null,remarks:get('purpose')||null};
     setBusy(true);setMessage('กำลังบันทึกการแก้ไข…');
     try {
+      if(page==='receipts') {
+        const {error: receiptError} = await supabase.rpc('legacy_update_receipt_header',{p_receipt_id:String(row.id),p_receipt_date:String(values.receipt_date??''),p_remarks:(values.remarks as string|null)??null});
+        if(receiptError) throw receiptError;
+        if(get('receipt_month')) {
+          const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'receipts', p_record_id:String(row.id), p_month:get('receipt_month')});
+          if(pmError) throw pmError;
+        }
+        setEditingRecord(null);setMessage('แก้ไขข้อมูลสำเร็จ');await refresh();
+        return;
+      }
       const {error: headError} = await supabase.rpc('legacy_update_record',{p_entity:page,p_record_id:String(row.id),p_values:values});
       if(headError) throw headError;
       if(page === 'issues') {
@@ -617,7 +637,7 @@ function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onP
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
   const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase()));
-  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];return <th key={h} style={k==='net_total'?{textAlign:'right'}:undefined}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วแก้ไขไม่ได้':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
+  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];return <th key={h} style={k==='net_total'?{textAlign:'right'}:undefined}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'?'แก้ไขวันที่รับ เลขที่บิล และหมายเหตุ (รายการสินค้าแก้ไขไม่ได้)':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
@@ -2258,7 +2278,7 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, issu
 
   const field=(label:string,name:string,value:unknown,props:Record<string,unknown>={})=><label>{label}<input name={name} defaultValue={value==null?'':String(value)} {...props}/></label>;
   const select=(label:string,name:string,value:unknown,options:Row[],text:(option:Row)=>string)=><label>{label}<select name={name} defaultValue={value==null?'':String(value)}><option value="">— เลือก —</option>{options.map((option)=><option key={option.id} value={option.id}>{text(option)}</option>)}</select></label>;
-  const title:Partial<Record<Page,string>>={supplies:'แก้ไขรายการน้ำยา',vendors:'แก้ไขบริษัทผู้ขาย',departments:'แก้ไขหน่วยงานเบิก',staff:'แก้ไขเจ้าหน้าที่',orders:'แก้ไขใบสั่งซื้อ (ฉบับร่าง)',receipts:'แก้ไขใบรับเข้า (ฉบับร่าง)',issues:'แก้ไขใบเบิกจ่าย (ฉบับร่าง)'};
+  const title:Partial<Record<Page,string>>={supplies:'แก้ไขรายการน้ำยา',vendors:'แก้ไขบริษัทผู้ขาย',departments:'แก้ไขหน่วยงานเบิก',staff:'แก้ไขเจ้าหน้าที่',orders:'แก้ไขใบสั่งซื้อ (ฉบับร่าง)',receipts:'แก้ไขข้อมูลหัวใบรับเข้า',issues:'แก้ไขใบเบิกจ่าย (ฉบับร่าง)'};
   let fields=null;
   if(page==='supplies') {
     const remarks = String(row.remarks ?? row.description ?? '');
@@ -2507,30 +2527,34 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, issu
   }
   if(page==='receipts') {
     const remarks = String(row.remarks??row.note??'');
-    const parseMeta = (label:string) => { const m = remarks.match(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*:\\s*([^\\n]+)')); return m ? m[1].trim() : ''; };
+    const parseMeta = (label:string) => { const m = remarks.match(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'[ \\t]*:[ \\t]*([^\\n]+)')); return m ? m[1].trim() : ''; };
     const receiptFiscalYear = parseMeta('เลขโครงการ พศ.') || String(row.fiscal_year??'') || '2570';
     const receiptBillNumber = parseMeta('Bill number') || '';
-    const receiptNumber = parseMeta('เลขที่') || String(row.receipt_number??'') || '';
-
-    const docDate = row.receipt_date ?? row.doc_date ?? today();
+    const docDate = String(row.receipt_date ?? row.doc_date ?? today()).slice(0, 10);
+    const receiptMonth = periodKey(row, docDate);
+    const receiptBounds = fyMonthBounds(Number(row.fiscal_year || fiscalYearFor(docDate)));
+    const orderDisplay =
+      row.po_doc_no && row.po_doc_no !== '—'
+        ? `${row.po_doc_no}${row.vendor_name && row.vendor_name !== '—' ? ` · ${row.vendor_name}` : ''}`
+        : parseMeta('Order_number');
     const poLines = (receiptLines ?? []).filter((l) => String(l.receipt_id) === String(row.id));
     fields = <>
-      <label className="wide">Order_number *<input name="receipt_order_search" required defaultValue={parseMeta('Order_number')}/></label><label className="wide">Bill number *<input name="receipt_bill_number" defaultValue={receiptBillNumber} required/></label>
+      <label className="wide">Order_number * (แก้ไขไม่ได้)<input name="receipt_order_search" readOnly tabIndex={-1} style={{background:'#f1f5f9',cursor:'not-allowed'}} defaultValue={orderDisplay}/></label><label className="wide">Bill number *<input name="receipt_bill_number" defaultValue={receiptBillNumber} required/></label>
       <label>เลขโครงการ พศ.<input name="receipt_fiscal_year" type="number" min="0" step="1" defaultValue={receiptFiscalYear}/></label>
-      <label className="wide">เลขที่<select name="receipt_number" defaultValue={receiptNumber}><option value="">— เลือกเลขที่ —</option><option value="2569-11">2569-11</option></select></label>
+      <label>เดือน *<input type="month" name="receipt_month" required defaultValue={receiptMonth} min={receiptBounds.min} max={receiptBounds.max} title="เดือนที่นับในรายงานประจำเดือน เปลี่ยนจากวันที่ได้ แต่ต้องอยู่ในปีงบประมาณเดียวกัน"/></label>
 
-      <label>คลัง<select name="warehouse_id" required defaultValue={String(row.warehouse_id??'')}>
+      <label>คลัง<select name="warehouse_id" disabled style={{background:'#f1f5f9'}} defaultValue={String(row.warehouse_id??'')}>
 <option value="" disabled>เลือกคลัง</option>{warehouses.map((x)=><option key={x.id} value={x.id}>{x.code?`${x.code} · `:''}{x.name}</option>)}</select></label><label>วันที่ตรวจรับ<input type="date" name="doc_date" defaultValue={docDate} required/></label>
       <div className="wide purchase-lines-heading"><strong>รายการสินค้า</strong><span>รายการซื้อจากใบสั่งซื้อที่เลือกไว้ข้างต้น</span></div>
       <table className="data-table" style={{width:'100%',marginBottom:12}}>
         <thead><tr><th>#</th><th>รายการพัสดุ</th><th>เลข Lot</th><th>วันหมดอายุ</th><th>จำนวน</th></tr></thead>
         <tbody>{poLines.map((line, i) => {
           const item = items.find((x) => String(x.id) === String(line.item_id));
-          return <tr key={line.id ?? i}><td>{i+1}</td><td>{item?.name ?? line.item_id}</td><td>{line.lot_no??'—'}</td><td>{line.expires_on??'—'}</td><td>{line.quantity??0}</td></tr>;
+          return <tr key={line.id ?? i}><td>{i+1}</td><td>{item?.name ?? line.item_id}</td><td>{line.lot_no??'—'}</td><td>{line.expires_on?dateText(String(line.expires_on)):'—'}</td><td>{line.quantity??0}</td></tr>;
         })}{poLines.length === 0 && <tr><td colSpan={5} className="empty-row">ไม่พบรายการสินค้า</td></tr>}</tbody>
       </table>
-      <label className="wide">หมายเหตุ<textarea name="remarks" rows={3} defaultValue={remarks}/></label>
-      <p className="small-note wide">การแก้ไขนี้ปรับข้อมูลส่วนหัวเท่านั้น รายการสินค้าเดิมจะคงเดิม · แก้ไขได้เฉพาะ DRAFT ที่ยังไม่มีการลงรายการคลัง</p>
+      <label className="wide">หมายเหตุ<textarea name="remarks" rows={3} defaultValue={remarks.split('\n').filter((l)=>!/^(Order_number|Bill number|เลขโครงการ พศ\.|เลขที่|เดือน)\s*:/.test(l.trim())).join('\n').trim()}/></label>
+      <p className="small-note wide">แก้ไขได้เฉพาะ Bill number, เลขโครงการ พศ., เดือน, วันที่ตรวจรับ และหมายเหตุ · Order_number, คลัง และรายการสินค้าแก้ไขไม่ได้ (ลงรายการคลังแล้ว) · การเปลี่ยนวันที่จะปรับวันที่ใน Stock Card ด้วย</p>
     </>;
   }
   if(!title[page]||!fields) return null;
