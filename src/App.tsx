@@ -102,16 +102,40 @@ function App() {
         return { ...row, has_receipts:receiptPoIds.has(String(row.id)), purchase_number: docNo, doc_no: docNo, vendor_name: vendors.get(String(row.vendor_id))?.name ?? '—', ordered_on: row.order_date, note: row.remarks };
       });
       const poMap = byId(po);
+      const poLinePriceByKey = new Map<string, number>();
+      raw.purchase_order_lines.filter(active).forEach((l) => {
+        const p = Number(l.unit_price ?? 0);
+        if (p > 0) poLinePriceByKey.set(`${String(l.purchase_order_id ?? '')}|${String(l.item_id ?? '')}`, p);
+      });
+      const itemStdCostById = new Map(raw.items.map((it) => [String(it.id), Number(it.standard_cost ?? it.reference_price ?? 0)]));
+      const receiptPoIdById = new Map(raw.receipts.map((r) => [String(r.id), String(r.purchase_order_id ?? '')]));
+      const receiptNetFromLines = new Map<string, number>();
+      raw.receipt_lines.filter(active).forEach((l) => {
+        const recId = String(l.receipt_id ?? '');
+        if (!recId) return;
+        const qty = Number(l.accepted_qty ?? l.received_qty ?? l.quantity ?? 0);
+        const poId = receiptPoIdById.get(recId) ?? '';
+        const unitCost =
+          Number(l.unit_cost ?? l.unit_price ?? 0) ||
+          poLinePriceByKey.get(`${poId}|${String(l.item_id ?? '')}`) ||
+          itemStdCostById.get(String(l.item_id ?? '')) ||
+          0;
+        const lineAmt = Number(l.line_total ?? l.total_cost ?? l.amount ?? 0) || qty * unitCost;
+        receiptNetFromLines.set(recId, (receiptNetFromLines.get(recId) ?? 0) + lineAmt);
+      });
       const receipts = raw.receipts.filter(active).map((row) => {
         const linkedPo = poMap.get(String(row.purchase_order_id ?? ''));
-        const poFromMeta = String(row.remarks ?? '').match(/Order_number:\s*([^\n]+)/)?.[1]?.trim() || '';
+        const poFromMeta = String(row.remarks ?? '').match(/Order_number[ \t]*:[ \t]*([^\n]+)/)?.[1]?.trim() || '';
         const poDocNo = linkedPo?.doc_no || (poFromMeta && poFromMeta !== '—' ? poFromMeta : '—');
         const vName = vendors.get(String(row.vendor_id))?.name ?? linkedPo?.vendor_name ?? '—';
+        const lineNet = receiptNetFromLines.get(String(row.id));
+        const netTotal = lineNet !== undefined ? lineNet : Number(row.total_amount ?? row.net_amount ?? row.grand_total ?? 0);
         return {
     ...row,
     doc_no: row.receipt_number || row.id,
     po_doc_no: poDocNo,
     vendor_name: vName,
+    net_total: round3(netTotal),
     received_on: row.receipt_date,
     note: row.remarks,
   };
@@ -632,7 +656,7 @@ function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { pag
 }
 
 function DocumentTable({ page, rows, onOpen, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrint, onIssueAction, onEdit, onDelete, auditLogs, onAuditNote, busy=false }: { auditLogs?:Row[]; onAuditNote?:(row:Row)=>void; page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; busy?:boolean }) {
-  const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','สถานะ']}, receipts:{keys:['doc_no','po_doc_no','vendor_name','received_on','status'],headers:['เลขที่ใบรับเข้า','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','วันที่รับ','สถานะ']}
+  const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','สถานะ']}, receipts:{keys:['doc_no','po_doc_no','vendor_name','net_total','received_on','status'],headers:['เลขที่ใบรับเข้า','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','ยอดรวม','วันที่รับ','สถานะ']}
 , issues:{keys:['doc_no','issued_on','department_name','requester_name','net_total','status'],headers:['เลขที่ใบเบิก','วันที่','หน่วยงาน','ผู้ขอเบิก','ยอดสุทธิ','สถานะ']} };
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
