@@ -201,16 +201,53 @@ function App() {
         return { ...row, doc_no: row.issue_number || row.id, department_name: departments.get(String(row.department_id))?.name ?? '—', requester_name: staff.get(String(row.requested_by_staff_id))?.full_name ?? '—', issued_on: row.issue_date, net_total: round3(netTotal), note: row.remarks };
       });
       const movements = raw.stock_movements.filter(active).map((row) => {
-        const kind = String(row.movement_type ?? '').toUpperCase();
-        return { 
-          ...row, 
-          movement_date: row.movement_date, 
-          doc_no: row.reference_number || row.movement_number, 
-          kind: kind.includes('OPENING') ? 'opening' : kind.includes('RECEIPT') ? 'receipt' : kind.includes('WASTE') ? 'waste' : kind.includes('ADJUST') ? 'adjustment' : 'issue', 
-          qty_in: row.quantity_in, 
-          qty_out: row.quantity_out 
+        const kindRaw = String(row.movement_type ?? '').toUpperCase();
+        const kind = kindRaw.includes('OPENING')
+          ? 'opening'
+          : kindRaw.includes('RECEIPT')
+            ? 'receipt'
+            : kindRaw.includes('WASTE')
+              ? 'waste'
+              : kindRaw.includes('ADJUST')
+                ? 'adjustment'
+                : 'issue';
+
+        let qtyIn = Number(row.quantity_in ?? 0);
+        const qtyOut = Number(row.quantity_out ?? 0);
+        let unitCost = Number(row.unit_cost ?? 0);
+
+        // แปลงเฉพาะรายการรับเข้าที่ unit_cost ถูกบันทึกมาเป็น "ราคาต่อ Pack" ตามใบสั่งซื้อเท่านั้น
+        if (kind === 'receipt' && qtyIn > 0 && unitCost > 0) {
+          const itemId = String(row.item_id ?? '');
+          const info = itemPriceInfo.get(itemId);
+          const upp = info?.upp ?? 1;
+          if (upp > 1) {
+            const refId = String(row.source_id || row.reference_id || '');
+            const poId = receiptPoIdById.get(refId) ?? '';
+            const poPackPrice =
+              poLinePriceByKey.get(`${poId}|${itemId}`) ||
+              latestPoPackPrice.get(itemId)?.price ||
+              0;
+
+            if (poPackPrice > 0 && Math.abs(unitCost - poPackPrice) < 0.01) {
+              qtyIn = round3(qtyIn * upp);
+              unitCost = round3(unitCost / upp);
+            }
+          }
+        }
+
+        return {
+          ...row,
+          movement_date: row.movement_date,
+          doc_no: row.reference_number || row.movement_number,
+          kind,
+          qty_in: qtyIn,
+          qty_out: qtyOut,
+          unit_cost: unitCost,
         };
       });
+
+      
       const auditRes = await supabase.from('record_audit_log').select('*').order('created_at', { ascending: false }).limit(2000);
       setAuditReady(!auditRes.error);
       const next: Record<string, Row[]> = {
@@ -2114,19 +2151,24 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
 
   const receiptLineFields = poLines.length > 0 ? poLines.map((pl, index) => {
     const item = items.find((x) => String(x.id) === String(pl.item_id));
+    const upp = Number(item?.units_per_pack || 1);
+    const poPackQty = pl.pack_qty ?? pl.quantity ?? '';
     return (
       <tr key={pl.id ?? index}>
         <td style={{ textAlign: 'center', width: '40px' }}>{index + 1}</td>
         <td>
           <strong>{item?.name ?? pl.item_id}</strong>
-          <div className="small-note" style={{ color: '#65746b', marginTop: 2 }}>{item?.code ? `${item.code} · ` : ''}หน่วย: {item?.unit ?? '—'}</div>
+          <div className="small-note" style={{ color: '#65746b', marginTop: 2 }}>
+            {item?.code ? `${item.code} · ` : ''}หน่วยเบิก: {item?.unit ?? '—'}
+            {upp > 1 ? ` (1 Pack = ${upp} ${item?.unit ?? 'ชิ้น'})` : ''}
+          </div>
           <input type="hidden" name={`receipt_item_id_${index}`} value={pl.item_id} />
         </td>
         <td style={{ textAlign: 'center', width: '130px' }}>
-          <input style={{ width: '100%', textAlign: 'center', background: '#f4f6f4', border: '1px solid #d4ded7', borderRadius: '6px', padding: '6px' }} name={`po_quantity_${index}`} readOnly defaultValue={pl.quantity ?? ''} />
+          <input style={{ width: '100%', textAlign: 'center', background: '#f4f6f4', border: '1px solid #d4ded7', borderRadius: '6px', padding: '6px' }} name={`po_quantity_${index}`} readOnly defaultValue={poPackQty} />
         </td>
         <td style={{ width: '140px' }}>
-          <input style={{ width: '100%', textAlign: 'center', fontWeight: '600' }} type="number" name={`receipt_quantity_${index}`} required min="1" step="1" defaultValue={pl.quantity ?? ''} />
+          <input style={{ width: '100%', textAlign: 'center', fontWeight: '600' }} type="number" name={`receipt_quantity_${index}`} required min="1" step="1" defaultValue={poPackQty} />
         </td>
         <td style={{ width: '140px' }}>
           <input style={{ width: '100%' }} name={`receipt_lot_no_${index}`} placeholder="ระบุ Lot" />
@@ -2143,6 +2185,7 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
       </td>
     </tr>
   );
+
 
   const warehouseSelect=<label>คลัง<select name="warehouse_id" required defaultValue=""><option value="" disabled>เลือกคลัง</option>{warehouses.map((x)=><option key={x.id} value={x.id}>{x.code?`${x.code} · `:''}{x.name}</option>)}</select></label>;
   return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className={`modal draft-modal ${kind==='orders'?'purchase-order-modal':''}`} style={{maxWidth:1050,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-top"><div className="modal-title-icon"><FileText size={18}/></div><button className="icon-button" onClick={onClose} aria-label="ปิด"><X size={18}/></button></div><h2>{modalTitle[kind]}</h2><p className="modal-intro">ข้อมูลจะบันทึกลงตารางเดิมใน Supabase ภายใต้บัญชีที่เข้าสู่ระบบ</p><form onSubmit={onSubmit} onInput={recalculateOrderTotal}><input type="hidden" name="line_count" value={lineCount}/><div className={`form-grid ${kind==='orders'?'purchase-order-form-grid':''} ${kind==='supplies'?'supplies-form-grid':''}`}>
