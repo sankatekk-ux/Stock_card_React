@@ -1814,6 +1814,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
 const THAI_MONTHS = ['ตุลาคม','พฤศจิกายน','ธันวาคม','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน'];
 
 function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[]; vendors:Row[]; items:Row[]; groups:Row[]; lines:Row[] }) {
+  void groups;
   const currentFy = Number(fiscalYearFor(today()));
   const years: number[] = [];
   for (let y = currentFy - 5; y <= currentFy + 1; y++) years.push(y);
@@ -1830,9 +1831,14 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
     });
   }, [draft.fy]);
 
+  const shortMonthLabel = (dateVal: unknown) => {
+    const [y, m] = monthKeyOf(dateVal).split('-');
+    const mi = Number(m) - 1;
+    return y && mi >= 0 && mi < 12 ? `${THAI_MONTH_SHORT[mi]} ${Number(y) + 543}` : '—';
+  };
+
   const report = useMemo(() => {
     const itemById = new Map(items.map((x) => [String(x.id), x]));
-    const groupById = new Map(groups.map((x) => [String(x.id), x]));
     const vendorById = new Map(vendors.map((x) => [String(x.id), x]));
 
     // วงเงิน = ยอดรวมของใบสั่งซื้อทั้งใบ
@@ -1850,7 +1856,6 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
 
     const okOrders = orders.filter(orderOk).sort((a, b) =>
       String(a.order_date ?? '').localeCompare(String(b.order_date ?? '')) || String(a.doc_no).localeCompare(String(b.doc_no), 'th', { numeric: true }));
-    const orderById = new Map(okOrders.map((o) => [String(o.id), o]));
 
     const rows: Row[] = [];
     okOrders.forEach((o) => {
@@ -1860,8 +1865,8 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
           const vendorName = vendorById.get(String(o.vendor_id))?.name ?? o.vendor_name ?? '—';
           const price = Number(l.pack_qty ?? l.quantity ?? 0) * Number(l.unit_price || 0);
           rows.push({
-            groupCode: groupById.get(String(item?.item_group_id))?.code ?? '',
-            work: `${item?.code ?? ''} — ${item?.name ?? '—'}`,
+            month: shortMonthLabel(o.order_date),
+            work: String(item?.name ?? '—'),
             budget: poTotal.get(String(o.id)) ?? 0,
             price,
             method: 'เฉพาะเจาะจง',
@@ -1874,16 +1879,28 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
           });
         });
     });
-    void orderById;
     return { rows, total: rows.reduce((s, r) => s + r.price, 0) };
-  }, [applied, orders, lines, items, groups, vendors]);
+  }, [applied, orders, lines, items, vendors]);
 
-  const headers = ['ลำดับที่','หมวด','งานที่จัดซื้อหรือจัดจ้าง','วงเงินที่จัดซื้อหรือจัดจ้าง (บาท)','ราคา (บาท)','วิธีซื้อหรือจ้าง','รายชื่อผู้เสนอราคา','ราคาที่เสนอ','ผู้ได้รับคัดเลือก','ราคาที่ตกลงซื้อหรือจ้าง','เหตุผลที่คัดเลือกโดยสรุป','เลขที่และวันที่ของสัญญาหรือข้อตกลงในการซื้อหรือจ้าง'];
+  const headers = [
+    'ลำดับที่',
+    'เดือน',
+    'รายการที่จัดซื้อหรือจัดจ้าง',
+    'วงเงินที่จัดซื้อหรือจัดจ้าง (บาท)',
+    'ราคา (บาท)',
+    'วิธีซื้อหรือจ้าง',
+    'รายชื่อผู้เสนอราคา',
+    'ราคาที่เสนอ',
+    'ผู้ได้รับคัดเลือก',
+    'ราคาที่ตกลงซื้อหรือจ้าง',
+    'เหตุผลที่คัดเลือกโดยสรุป',
+    'เลขที่และวันที่ของสัญญาหรือข้อตกลงในการซื้อหรือจ้าง',
+  ];
 
   const exportExcel = () => {
     const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const body = report.rows.map((r, i) =>
-      `<tr><td>${i + 1}</td><td>${esc(r.groupCode)}</td><td>${esc(r.work)}</td><td>${fixPrice(r.budget)}</td><td>${fixPrice(r.price)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${fixPrice(r.offered)}</td><td>${esc(r.winner)}</td><td>${fixPrice(r.agreed)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
+      `<tr><td>${i + 1}</td><td>${esc(r.month)}</td><td>${esc(r.work)}</td><td>${fixPrice(r.budget)}</td><td>${fixPrice(r.price)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${fixPrice(r.offered)}</td><td>${esc(r.winner)}</td><td>${fixPrice(r.agreed)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
     const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`;
     const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1940,7 +1957,7 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
             {report.rows.map((r, i) => (
               <tr key={i}>
                 <td className="num">{i + 1}</td>
-                <td>{r.groupCode}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{r.month}</td>
                 <td className="wrap">{r.work}</td>
                 <td className="num">{money(r.budget)}</td>
                 <td className="num">{money(r.price)}</td>
@@ -1960,6 +1977,9 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
     </section>
   );
 }
+
+
+
 function IssueReport({ issues, issueLines, movements, items, departments, lots }: { issues:Row[]; issueLines:Row[]; movements:Row[]; items:Row[]; departments:Row[]; lots:Row[] }) {
   const currentFy = Number(fiscalYearFor(today()));
   const years: number[] = [];
