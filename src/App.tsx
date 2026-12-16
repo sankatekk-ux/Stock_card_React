@@ -433,40 +433,28 @@ function App() {
       }
       const {error: headError} = await supabase.rpc('legacy_update_record',{p_entity:page,p_record_id:String(row.id),p_values:values});
       if(headError) throw headError;
-      if(page === 'issues') {
-        if(get('issue_month')) {
-          const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'issues', p_record_id:String(row.id), p_month:get('issue_month')});
-          if(pmError) throw pmError;
+           if (page === 'issues') {
+        if (get('issue_month')) {
+          const { error: pmError } = await supabase.rpc('legacy_set_period_month', {
+            p_entity: 'issues',
+            p_record_id: String(row.id),
+            p_month: get('issue_month'),
+          });
+          if (pmError) throw pmError;
         }
         const issueLineCount = Math.max(0, Number(get('issue_line_count') || 0));
-        const newIssueLines = Array.from({length: issueLineCount}, (_, index) => ({
+        const newIssueLines = Array.from({ length: issueLineCount }, (_, index) => ({
           item_id: get(`issue_item_id_${index}`),
-          quantity: Number(get(`issue_quantity_${index}`) || 0)
+          quantity: Number(get(`issue_quantity_${index}`) || 0),
         })).filter((line) => line.item_id && line.quantity > 0);
-        const {error: delIssueErr} = await supabase.from('issue_lines').delete().eq('issue_id', String(row.id));
-        if(delIssueErr) throw delIssueErr;
-        const sampleIssueLine = (data.app_issue_lines ?? [])[0] ?? {};
-        if(newIssueLines.length > 0) {
-          const makeId = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16); }));
-          const {error: insIssueErr} = await supabase.from('issue_lines').insert(
-            newIssueLines.map((line) => {
-              const rec: Row = {
-                id: makeId(),
-                issue_id: String(row.id),
-                item_id: line.item_id,
-              };
-              if ('requested_qty' in sampleIssueLine || !('quantity' in sampleIssueLine)) rec.requested_qty = line.quantity;
-              if ('approved_qty' in sampleIssueLine) rec.approved_qty = 0;
-              if ('issued_qty' in sampleIssueLine) rec.issued_qty = 0;
-              if ('quantity' in sampleIssueLine && !('requested_qty' in sampleIssueLine)) rec.quantity = line.quantity;
-              return rec;
-            })
-          );
-          if(insIssueErr) throw insIssueErr;
-        }
+
+        const { error: repIssueErr } = await supabase.rpc('legacy_replace_issue_lines', {
+          p_issue_id: String(row.id),
+          p_lines: newIssueLines,
+        });
+        if (repIssueErr) throw repIssueErr;
       }
+
       if(page === 'orders') {
         const lineCount = Math.max(1, Number(get('line_count') || 1));
         const newLines = Array.from({length: lineCount}, (_, index) => ({
