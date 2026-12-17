@@ -399,11 +399,11 @@ export default function ReceiptPrint({
 
           <table className="gr-tb">
             <colgroup>
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '41%' }} />
-              <col style={{ width: '16.5%' }} />
-              <col style={{ width: '17.2%' }} />
-              <col style={{ width: '17.3%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '46%' }} />
+              <col style={{ width: '15%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '16%' }} />
             </colgroup>
             <thead>
               <tr>
@@ -599,16 +599,15 @@ const CSS_GR = `
 .gr-doc .ctr{text-align:center}
 .gr-doc .nw{white-space:nowrap}
 
-/* Page 1 Table (Tahoma 10pt bold header / Arial-Tahoma 9pt body) */
+/* Page 1 Table — กะทัดรัด พอดีข้อความ */
 .gr-doc table.gr-tb{
   width:100%!important;
   max-width:100%!important;
-  min-width:0!important;
   table-layout:fixed!important;
   border-collapse:collapse!important;
-  margin:3.5mm 0!important;
+  margin:2.5mm 0!important;
   background:#fff!important;
-  font-family:'TH Sarabun New''Sarabun','Tahoma','Arial','Sarabun',sans-serif;
+  font-family:'TH Sarabun New','THSarabunNew','Sarabun','Tahoma',sans-serif;
 }
 .gr-doc table.gr-tb th,.gr-doc table.gr-tb td{
   border:0.8pt solid #000!important;
@@ -617,23 +616,21 @@ const CSS_GR = `
   white-space:normal!important;
   word-break:break-word;
   overflow-wrap:anywhere;
+  height:auto!important;
+  font-size:12.5pt!important;
+  line-height:1.2!important;
+  padding:0.8mm 1.5mm!important;
+  vertical-align:middle!important;
 }
 .gr-doc table.gr-tb th{
-  font-size:15pt!important;
   font-weight:700!important;
   text-align:center!important;
-  vertical-align:middle!important;
-  padding:2.0mm 1.5mm!important;
-  line-height:0.8!important;
 }
 .gr-doc table.gr-tb td{
-  font-family:'TH Sarabun New','Sarabun','Arial','Tahoma','Sarabun',sans-serif;
-  font-size:15pt!important;
   font-weight:400!important;
-  vertical-align:top!important;
-  padding:1.5mm 1.5mm!important;
-  line-height:0.8!important;
 }
+.gr-doc table.gr-tb td.ctr{white-space:nowrap!important}
+.gr-doc table.gr-tb td.name{text-align:left}
 
 /* Middle Signatures (Inspector & Receiver Officer) */
 .gr-mid-sig{margin-left:45.5mm;margin-top:4mm;line-height:1.32;break-inside:avoid}

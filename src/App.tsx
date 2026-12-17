@@ -339,22 +339,44 @@ function App() {
       else if (modal === 'staff') ({ error } = await supabase.rpc('legacy_create_staff', { p_full_name: get('full_name'), p_position: get('job_title') || null, p_duty: get('duty') || null }));
       else if (modal === 'orders') { const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n'); ({ error } = await supabase.rpc('legacy_create_purchase_order', { p_vendor_id: get('vendor_id'), p_ordered_on: get('doc_date'), p_note: [get('note'), metadata].filter(Boolean).join('\n\n'), p_lines: lines })); }
       else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const selectedPo = (data.app_purchase_orders ?? []).find((o) => String(o.id) === get('purchase_order_id')); const receiptOrderLabel = selectedPo ? String(selectedPo.doc_no ?? selectedPo.purchase_number ?? selectedPo.order_number ?? '') : get('receipt_order_search'); const receiptMetadata = [`Order_number: ${receiptOrderLabel}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month')); }
-      else if (modal === 'issues') { 
+      
+      else if (modal === 'issues') {
         const issueLines = Array.from({ length: lineCount }, (_, index) => ({
-          item_id: get(`issue_item_id_${index}`), 
+          item_id: get(`issue_item_id_${index}`),
           quantity: Number(get(`issue_quantity_${index}`) || 0)
         })).filter((line) => line.item_id);
+
+        // ===== ตรวจรายการพัสดุซ้ำ =====
+        const seen = new Set<string>();
+        const dupIds = new Set<string>();
+        issueLines.forEach((l) => {
+          const id = String(l.item_id);
+          if (seen.has(id)) dupIds.add(id);
+          seen.add(id);
+        });
+        if (dupIds.size > 0) {
+          const dupNames = items
+            .filter((x) => dupIds.has(String(x.id)))
+            .map((x) => `${x.code} · ${x.name}`)
+            .join('\n');
+          alert(`มีรายการพัสดุซ้ำกัน กรุณารวมจำนวนไว้ในแถวเดียว:\n${dupNames}`);
+          return;
+        }
+        // ===== จบส่วนตรวจซ้ำ =====
+
         const meta = [`ปีงบประมาณ: ${get('issue_fiscal_year')}`, `รหัสงานเบิก: ${get('issue_project_code') || '—'}`].join('\n');
-        ({ data: newDocId, error } = await supabase.rpc('legacy_create_issue_draft', { 
-          p_department_id: get('department_id'), 
-          p_warehouse_id: get('warehouse_id'), 
-          p_requested_by_staff_id: get('requested_by_staff_id'), 
-          p_issue_date: get('doc_date'), 
-          p_purpose: [get('issue_purpose'), meta].filter(Boolean).join('\n\n') || null, 
-          p_lines: issueLines 
+        ({ data: newDocId, error } = await supabase.rpc('legacy_create_issue_draft', {
+          p_department_id: get('department_id'),
+          p_warehouse_id: get('warehouse_id'),
+          p_requested_by_staff_id: get('requested_by_staff_id'),
+          p_issue_date: get('doc_date'),
+          p_purpose: [get('issue_purpose'), meta].filter(Boolean).join('\n\n') || null,
+          p_lines: issueLines
         }));
-        await setPeriodMonth('issues', error, newDocId, get('issue_month')); 
+        await setPeriodMonth('issues', error, newDocId, get('issue_month'));
       }
+
+
       else if (modal === 'opening') ({ error } = await supabase.rpc('legacy_record_opening', { p_item_id: lines[0]?.item_id, p_warehouse_id: get('warehouse_id'), p_opening_date: get('doc_date'), p_quantity: lines[0]?.quantity, p_unit_cost: Number(get('unit_cost') || 0), p_remarks: get('note') || null }));
       if (error) throw new Error(error.message);
       setModal(null); setMessage('บันทึกข้อมูลสำเร็จ'); await refresh();
@@ -679,7 +701,162 @@ function App() {
     .print-sheet table.data-table td:nth-child(2){min-width:220px!important}
     .print-sheet table.data-table th{font-size:14px!important;padding:8px 10px!important}
     .print-sheet table.data-table td{font-size:14px!important;padding:7px 10px!important}
+     
+
+      /* ===== ใบเบิก: ขยายฟอนต์ช่องรายการพัสดุ + จำนวน ===== */
+      .issue-line-table .searchable-select input[type="text"] {
+        font-size: 16px !important;
+        height: 42px;
+        padding: 8px 36px 8px 12px;
+        box-sizing: border-box;
+      }
+      .issue-line-table .searchable-select input[type="text"]::placeholder {
+        font-size: 16px;
+      }
+      .issue-line-table .searchable-select-icon svg {
+        width: 18px;
+        height: 18px;
+      }
+      /* รายการในดรอปดาวน์ (ทับค่า fontSize:13 ที่เขียนไว้ในโค้ด) */
+      .issue-line-table .searchable-select-options button,
+      .issue-line-table .searchable-select-empty {
+        font-size: 16px !important;
+        padding: 10px 12px !important;
+      }
+
+      /* ช่องจำนวน */
+      .issue-line-table input[type="number"] {
+        font-size: 16px !important;
+        font-weight: 600;
+        height: 42px;
+        box-sizing: border-box;
+      }
+
+          /* ===== ใบเบิก: ปรับสีตัวอักษร ===== */
+
+    /* 1) ชื่อหัวข้อแต่ละช่อง (เลขที่ใบเบิก, ปีงบประมาณ, หน่วยงานผู้เบิก ...) */
+    .issue-form-grid label{
+      color:#1e3a2f!important;
+      font-weight:600;
+    }
+
+    /* 2) ข้อความที่พิมพ์หรือเลือกในช่องกรอก */
+    .issue-form-grid input,
+    .issue-form-grid select,
+    .issue-form-grid textarea{
+      color:#1d4ed8!important;
+    }
+
+    /* 3) ข้อความจาง ๆ ในช่องว่าง (placeholder) */
+    .issue-form-grid input::placeholder,
+    .issue-form-grid textarea::placeholder,
+    .issue-line-table input::placeholder{
+      color:#9aa5a0!important;
+    }
+
+    /* 4) หัวตารางรายการเบิก (#, รายการพัสดุ, หน่วยนับ, จำนวน, คำสั่ง) */
+    .issue-line-table th{
+      color:#14532d!important;
+      font-weight:700;
+    }
+
+    /* 5) ข้อมูลในตาราง (เลขลำดับ, หน่วยนับ) */
+    .issue-line-table td{
+      color:#1f2937!important;
+    }
+
+    /* 6) ช่องพิมพ์รหัส/ชื่อพัสดุ และช่องจำนวน */
+    .issue-line-table td:nth-child(2) input{color:#1d4ed8!important}
+    .issue-line-table td:nth-child(4) input[type="number"]{color:#1d4ed8!important}
+
+
+    /* 7) ปุ่ม "ลบ" */
+    .issue-line-table td:last-child button{
+      color:#dc2626!important;
+    }
+
+        /* ===== ใบเบิก: ขยายคอลัมน์รายการพัสดุ ===== */
+    .issue-line-table{
+      table-layout:fixed;
+      width:100%;
+    }
+    /* # */
+    .issue-line-table th:nth-child(1),
+    .issue-line-table td:nth-child(1){width:44px!important}
+    /* รายการพัสดุ: ไม่กำหนดความกว้าง ให้ใช้พื้นที่ที่เหลือทั้งหมด */
+    .issue-line-table th:nth-child(2),
+    .issue-line-table td:nth-child(2){width:auto!important}
+    /* หน่วยนับ */
+    .issue-line-table th:nth-child(3),
+    .issue-line-table td:nth-child(3){width:120px!important;text-align:center}
+    /* จำนวน */
+    .issue-line-table th:nth-child(4),
+    .issue-line-table td:nth-child(4){width:120px!important}
+    /* คำสั่ง */
+    .issue-line-table th:nth-child(5),
+    .issue-line-table td:nth-child(5){width:64px!important;text-align:center}
+
+    /* ให้ช่องค้นหาเต็มความกว้างคอลัมน์ */
+    .issue-line-table td:nth-child(2) input{width:100%!important}
+
+    /* ชื่อพัสดุยาว ๆ ในดรอปดาวน์ให้ขึ้นบรรทัดใหม่แทนการถูกตัด */
+    .issue-line-table .searchable-select-options button,
+    .issue-line-table .searchable-select-options li{
+      white-space:normal!important;
+      line-height:1.45;
+      text-align:left;
+    }
+
+        /* ===== หน้ายอดคงคลัง: จัดความกว้างคอลัมน์ ===== */
+    .stock-list-table{table-layout:fixed;width:100%}
+
+    /* รหัส */
+    .stock-list-table th:nth-child(1),
+    .stock-list-table td:nth-child(1){width:130px}
+
+    /* รายการพัสดุ: ใช้พื้นที่ที่เหลือทั้งหมด และขึ้นบรรทัดใหม่ได้ */
+    .stock-list-table th:nth-child(2),
+    .stock-list-table td:nth-child(2){
+      width:auto;
+      white-space:normal!important;
+      word-break:break-word;
+      overflow-wrap:anywhere;
+      line-height:1.45;
+    }
+
+    /* คลัง */
+    .stock-list-table th:nth-child(3),
+    .stock-list-table td:nth-child(3){width:120px;white-space:normal}
+
+    /* คงเหลือ / จอง / พร้อมจ่าย: ชิดขวาให้อ่านตัวเลขง่าย */
+    .stock-list-table th:nth-child(4),
+    .stock-list-table td:nth-child(4),
+    .stock-list-table th:nth-child(5),
+    .stock-list-table td:nth-child(5),
+    .stock-list-table th:nth-child(6),
+    .stock-list-table td:nth-child(6){
+      width:95px;
+      text-align:right;
+      white-space:nowrap;
+    }
+
+    /* หน่วย */
+    .stock-list-table th:nth-child(7),
+    .stock-list-table td:nth-child(7){width:80px;text-align:center}
+
+    /* ปรับปรุง (วันที่) */
+    .stock-list-table th:nth-child(8),
+    .stock-list-table td:nth-child(8){width:115px;white-space:nowrap}
+
+    /* กันข้อความทุกช่องล้นไปทับช่องข้าง ๆ */
+    .stock-list-table td{overflow:hidden;vertical-align:middle}
+
     `}</style>
+       
+          
+    
+    
+    
     <aside className="sidebar"><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && (auth?.isLoggedIn || item.key === 'stock')).map((item) => <button className={`nav-item ${activePage === item.key ? 'active' : ''}`} key={item.key} onClick={() => go(item.key)}><item.icon size={17}/><span>{item.label}</span></button>)}</div>)}</nav><div className="sidebar-bottom"><button className="profile-row" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}><div className="avatar avatar-dark">{auth?.isLoggedIn ? auth.userEmail.slice(0,1).toUpperCase() : 'ผ'}</div><div className="profile-copy"><strong>{auth?.isLoggedIn ? auth.userEmail : 'ผู้เยี่ยมชม'}</strong><span>{auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบเพื่อทำรายการ'}</span></div>{auth?.isLoggedIn ? <LogOut size={16}/> : <LogIn size={16}/>}</button></div></aside>
     <main className="main-area"><header className="topbar"><div className="breadcrumbs"><span>ระบบจัดซื้อและคลัง</span><span> / </span><strong>{labelFor(activePage)}</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นหารายการ..."/></label><button className="button button-outline small-button" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}>{auth?.isLoggedIn ? <LogOut size={14}/> : <LogIn size={14}/>} {auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบ'}</button></div></header>
       <div className="page-content"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot"/> คลังพัสดุ / {labelFor(activePage)}</div><h1>{titles[activePage]}</h1><p>ข้อมูลจาก Supabase · การรับเข้าและเบิกจ่ายบันทึกยอดคลังเป็นธุรกรรมเดียวกัน</p></div><div className="heading-actions">{activePage === 'supplies' && <button className="button button-primary" onClick={() => openCreate('supplies')}><Plus size={16}/>เพิ่มรายการ</button>}{activePage === 'vendors' && <button className="button button-primary" onClick={() => openCreate('vendors')}><Plus size={16}/>เพิ่มผู้ขาย</button>}{activePage === 'departments' && <button className="button button-primary" onClick={() => openCreate('departments')}><Plus size={16}/>เพิ่มหน่วยงาน</button>}{activePage === 'staff' && <button className="button button-primary" onClick={() => openCreate('staff')}><Plus size={16}/>เพิ่มเจ้าหน้าที่</button>}{activePage === 'orders' && <button className="button button-primary" onClick={() => openCreate('orders')}><Plus size={16}/>สร้างใบสั่งซื้อ</button>}{activePage === 'receipts' && <button className="button button-primary" onClick={() => openCreate('receipts')}><Plus size={16}/>บันทึกรับเข้า</button>}{activePage === 'issues' && <button className="button button-primary" onClick={() => openCreate('issues')}><Plus size={16}/>สร้างใบเบิก</button>}{activePage === 'stock' && auth?.isLoggedIn && <button className="button button-primary" onClick={() => openCreate('opening')}><Plus size={16}/>บันทึกยอดยกมา</button>}<button className="button button-outline small-button" onClick={() => window.print()}><Printer size={15}/>พิมพ์ / PDF</button></div></div>
@@ -721,7 +898,8 @@ function Overview({ data, stock, loading, go }: { data: Record<string, Row[]>; s
 
 function StockPage({ rows, authenticated, onOpening }: { rows: Row[]; authenticated: boolean; onOpening: () => void }) {
   const total = rows.reduce((sum,row)=>sum+Number(row.on_hand_qty??row.available_qty??0),0);
-  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." onChange={(e)=>{const input=e.target.value.toLowerCase();document.querySelectorAll<HTMLTableRowElement>('[data-stock-row]').forEach((row)=>row.hidden=!row.textContent?.toLowerCase().includes(input));}}/></label><button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table"><thead><tr><th>รหัส</th><th>รายการพัสดุ</th><th>คลัง</th><th>คงเหลือ</th><th>จอง</th><th>พร้อมจ่าย</th><th>หน่วย</th><th>ปรับปรุง</th></tr></thead><tbody>{rows.map((row,i)=><tr data-stock-row key={`${row.item_code}-${row.warehouse}-${i}`}><td>{row.item_code??'—'}</td><td><strong>{row.item_name??row.item_code??'—'}</strong></td><td>{row.warehouse??'คลังกลาง'}</td><td>{Number(row.on_hand_qty??row.available_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.reserved_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.available_qty??row.on_hand_qty??0).toLocaleString('th-TH')}</td><td>{row.unit??'—'}</td><td>{row.updated_at?new Date(row.updated_at).toLocaleDateString('th-TH'):'—'}</td></tr>)}{rows.length===0&&<tr><td colSpan={8} className="empty-row">ไม่พบข้อมูลคลังที่เปิดเผยได้ ตรวจสอบสิทธิ์อ่าน inventory_balances หรือ legacy_public_stock</td></tr>}</tbody></table></div></article></>;
+  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." onChange={(e)=>{const input=e.target.value.toLowerCase();document.querySelectorAll<HTMLTableRowElement>('[data-stock-row]').forEach((row)=>row.hidden=!row.textContent?.toLowerCase().includes(input));}}/></label><button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table stock-list-table">
+<thead><tr><th>รหัส</th><th>รายการพัสดุ</th><th>คลัง</th><th>คงเหลือ</th><th>จอง</th><th>พร้อมจ่าย</th><th>หน่วย</th><th>ปรับปรุง</th></tr></thead><tbody>{rows.map((row,i)=><tr data-stock-row key={`${row.item_code}-${row.warehouse}-${i}`}><td>{row.item_code??'—'}</td><td><strong>{row.item_name??row.item_code??'—'}</strong></td><td>{row.warehouse??'คลังกลาง'}</td><td>{Number(row.on_hand_qty??row.available_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.reserved_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.available_qty??row.on_hand_qty??0).toLocaleString('th-TH')}</td><td>{row.unit??'—'}</td><td>{row.updated_at?new Date(row.updated_at).toLocaleDateString('th-TH'):'—'}</td></tr>)}{rows.length===0&&<tr><td colSpan={8} className="empty-row">ไม่พบข้อมูลคลังที่เปิดเผยได้ ตรวจสอบสิทธิ์อ่าน inventory_balances หรือ legacy_public_stock</td></tr>}</tbody></table></div></article></>;
 }
 
 function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { page: 'supplies'|'vendors'|'departments'|'staff'; rows: Row[]; onPrint: () => void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; busy?:boolean }) {
@@ -2148,6 +2326,8 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
   const receiptBounds=fyMonthBounds(Number(fiscalYearFor(receiptDate)));
   const [issueNumber,setIssueNumber]=useState('');
   const [issueUnitMap,setIssueUnitMap]=useState<Record<number,string>>({});
+  const [issueItemMap,setIssueItemMap]=useState<Record<number,string>>({});
+
   const [orderLineTotals,setOrderLineTotals]=useState<number[]>([0]);
   const getNextOrderNumber = (year:string) => Math.max(0, ...orders.filter((row)=>String(row.fiscal_year)===year).map((row)=>Number(row.order_number)||0)) + 1;
   const nextOrderNumber = getNextOrderNumber(fiscalYear);
@@ -2186,28 +2366,58 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
     setIssueNumber(`ISS-${yearShort}-${String(max+1).padStart(4,'0')}`);
   },[issueFiscalYear,issues]);
 
-  const issueLineFields=Array.from({length:lineCount},(_,index)=>{
-    const unit=issueUnitMap[index]??'';
-    return (
-      <tr key={index}>
-        <td style={{textAlign:'center',width:'35px'}}>{index+1}</td>
-        <td style={{width:'320px'}}>
-          <SearchableSelect 
-            name={`issue_item_id_${index}`} 
-            options={items.filter((x)=>x.active!==false).map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}))} 
-            placeholder="พิมพ์รหัสหรือชื่อพัสดุ" 
-            onChange={(val)=>{
-              const matchedItem = items.find((x)=>String(x.id)===String(val));
-              setIssueUnitMap(prev => ({...prev, [index]: matchedItem?.unit ?? ''}));
-            }}
-          />
-        </td>
-        <td style={{width:'120px',textAlign:'center',fontWeight:'500'}}>{unit||'—'}</td>
-        <td style={{width:'110px',textAlign:'right'}}><input type="number" name={`issue_quantity_${index}`} required min="1" step="1" style={{width:'100%',textAlign:'center'}} defaultValue="1"/></td>
-        <td style={{width:'55px',textAlign:'center'}}><button type="button" className="order-line-remove" onClick={()=>{setLineCount((count)=>Math.max(1,count-1));const next={...issueUnitMap};delete next[index];setIssueUnitMap(next);}}>ลบ</button></td>
-      </tr>
-    );
-  });
+const issueLineFields=Array.from({length:lineCount},(_,index)=>{
+  const unit=issueUnitMap[index]??'';
+
+  // พัสดุที่ถูกเลือกในแถวอื่นแล้ว (ไม่นับแถวนี้)
+  const usedInOtherRows=new Set(
+    Object.entries(issueItemMap)
+      .filter(([row,val])=>Number(row)!==index && val)
+      .map(([,val])=>String(val))
+  );
+
+  const rowOptions=items
+    .filter((x)=>x.active!==false)
+    .filter((x)=>!usedInOtherRows.has(String(x.id)))
+    .map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}));
+
+  return (
+    <tr key={index}>
+      <td style={{textAlign:'center',width:'35px'}}>{index+1}</td>
+      <td style={{width:'320px'}}>
+        <SearchableSelect
+          name={`issue_item_id_${index}`}
+          options={rowOptions}
+          placeholder="พิมพ์รหัสหรือชื่อพัสดุ"
+          onChange={(val)=>{
+            const v=String(val??'');
+            // กันซ้ำอีกชั้น เผื่อกรณีเลือกได้ก่อนรายการอัปเดต
+            if(v && usedInOtherRows.has(v)){
+              alert('พัสดุนี้ถูกเลือกไว้ในแถวอื่นแล้ว กรุณาเลือกรายการอื่น');
+              return;
+            }
+            const matchedItem=items.find((x)=>String(x.id)===v);
+            setIssueItemMap(prev=>({...prev,[index]:v}));
+            setIssueUnitMap(prev=>({...prev,[index]:matchedItem?.unit??''}));
+          }}
+        />
+      </td>
+      <td style={{width:'120px',textAlign:'center',fontWeight:'500'}}>{unit||'—'}</td>
+      <td style={{width:'110px',textAlign:'right'}}>
+        <input type="number" name={`issue_quantity_${index}`} required min="1" step="1"
+          style={{width:'100%',textAlign:'center'}} defaultValue="1"/>
+      </td>
+      <td style={{width:'55px',textAlign:'center'}}>
+        <button type="button" className="order-line-remove" onClick={()=>{
+          setLineCount((count)=>Math.max(1,count-1));
+          setIssueUnitMap(prev=>{const n={...prev};delete n[index];return n;});
+          setIssueItemMap(prev=>{const n={...prev};delete n[index];return n;});
+        }}>ลบ</button>
+      </td>
+    </tr>
+  );
+});
+
   const modalTitle:Record<NonNullable<ModalKind>,string>={supplies:'เพิ่มรายการพัสดุ/น้ำยา',vendors:'เพิ่มบริษัทผู้ขาย',departments:'เพิ่มหน่วยงาน',staff:'เพิ่มเจ้าหน้าที่',orders:'สร้างใบสั่งซื้อ',receipts:'บันทึกรับเข้าคลัง',issues:'สร้างใบเบิก (ร่าง)',opening:'บันทึกยอดยกมา'};
   const lineFields=Array.from({length:lineCount},(_,index)=><div className={`wide ${kind==='orders'?'purchase-order-line':''}`} key={index}><div className="order-line-heading"><strong>รายการที่ {index+1}</strong>{kind==='orders'&&lineCount>1&&index===lineCount-1&&<button type="button" className="order-line-remove" onClick={()=>{setLineCount((count)=>Math.max(1,count-1));setOrderLineTotals((totals)=>{const next=totals.slice(0,-1);setOrderTotal(next.reduce((sum,value)=>sum+value,0));return next;});}}>ลบ</button>}</div><div className={kind==='orders'?'order-line-fields':'entry-line-fields'}><label>รายการพัสดุ<SearchableSelect name={`item_id_${index}`} options={items.filter((x)=>x.active!==false).map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}))} placeholder="พิมพ์รหัสหรือชื่อพัสดุ"/></label>{kind==='orders'?<><label>จำนวน (Pack)<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label><label>ราคา / Pack (บาท)<input type="number" name={`unit_price_${index}`} required min="0" step="0.001" defaultValue="0"/></label></>:<><label>จำนวน<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label>{kind==='receipts'&&<><label>ราคาต่อหน่วย (บาท)<input type="number" name={`unit_price_${index}`} min="0" step="0.001" defaultValue="0"/></label><label>เลขที่ Lot<input name={`lot_no_${index}`}/></label><label>วันหมดอายุ<input type="date" name={`expires_on_${index}`}/></label></>}</>}</div>{kind==='orders'&&<div className="order-line-total">รวมรายการ <strong>{money(orderLineTotals[index]??0)}</strong></div>}</div>);
 
