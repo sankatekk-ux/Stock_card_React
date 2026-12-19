@@ -1,5 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, AlertTriangle, ArrowDownLeft, ArrowDownToLine, Boxes, Building2, CalendarDays, Check, ClipboardList, FileBarChart2, FileText, FlaskConical, LayoutDashboard, LogIn, LogOut, Package, Plus, Printer, Search, ShoppingCart, Users, X, Pencil, Trash2 } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDownLeft, ArrowDownToLine, Boxes, Building2, CalendarDays, Check, ClipboardList, FileBarChart2, FileText, FlaskConical, LayoutDashboard, LogIn, LogOut, Package, Plus, Printer, Search, ShieldCheck, ShoppingCart, Users, X, Pencil, Trash2 } from 'lucide-react';
+import { UsersAdminPage } from './UsersAdmin';
+
+
 import { AuthContext } from './AuthGate';
 import { checkSupabase, supabase } from './lib/supabase';
 import PurchasePrintModal from './PurchasePrint';
@@ -7,6 +10,8 @@ import PurchaseBundlePrint from './PurchaseBundlePrint';
 import PurchaseBundlePrintV2 from './PurchaseBundlePrintV2';
 import ReceiptPrint from './ReceiptPrint';
 import { AUDIT_LABEL, AuditHistoryPanel, AuditNote, ReasonDialog, latestAuditNote, logRecordAudit, recordLabel } from './AuditLog';
+
+
 
 
 
@@ -19,10 +24,11 @@ const periodKey = (doc: Record<string, unknown> | undefined, fallbackDate: unkno
 const fyMonthBounds = (fy: number) => fy > 0 ? { min: `${fy - 544}-10`, max: `${fy - 543}-09` } : { min: undefined, max: undefined };
 
 type Row = Record<string, any>;
-type Page = 'overview' | 'supplies' | 'vendors' | 'departments' | 'staff' | 'orders' | 'receipts' | 'issues' | 'stock' | 'stockcard' | 'monthly' | 'purchase-report' | 'issue-report';
+type Page = 'overview' | 'supplies' | 'vendors' | 'departments' | 'staff' | 'orders' | 'receipts' | 'issues' | 'stock' | 'stockcard' | 'monthly' | 'purchase-report' | 'issue-report' | 'users';
 type ModalKind = 'supplies' | 'vendors' | 'departments' | 'staff' | 'orders' | 'receipts' | 'issues' | 'opening' | null;
 const nav: { key: Page; label: string; group: string; icon: typeof Package }[] = [
   { key: 'overview', label: 'ภาพรวม', group: 'ระบบ', icon: LayoutDashboard },
+  { key: 'users', label: 'จัดการผู้ใช้/สิทธิ', group: 'ระบบ', icon: ShieldCheck },
   { key: 'supplies', label: 'รายการพัสดุ/น้ำยา', group: 'ข้อมูลพื้นฐาน', icon: FlaskConical },
   { key: 'vendors', label: 'บริษัทผู้ขาย', group: 'ข้อมูลพื้นฐาน', icon: Building2 },
   { key: 'departments', label: 'หน่วยงานเบิก', group: 'ข้อมูลพื้นฐาน', icon: Users },
@@ -36,7 +42,11 @@ const nav: { key: Page; label: string; group: string; icon: typeof Package }[] =
   { key: 'purchase-report', label: 'รายงานจัดซื้อ', group: 'รายงาน', icon: FileBarChart2 },
   { key: 'issue-report', label: 'เบิกจ่ายตามหน่วยงาน', group: 'รายงาน', icon: Building2 },
 ];
-const titles: Record<Page, string> = { overview: 'ภาพรวมคลังพัสดุ', supplies: 'รายการพัสดุและน้ำยา', vendors: 'บริษัทผู้ขาย', departments: 'หน่วยงานเบิก', staff: 'เจ้าหน้าที่', orders: 'ใบสั่งซื้อ', receipts: 'ใบรับเข้าคลัง', issues: 'ใบเบิกจ่าย', stock: 'ยอดคงคลังและยอดยกมา', stockcard: 'Stock Card', monthly: 'รายงานประจำเดือน', 'purchase-report': 'รายงานจัดซื้อ', 'issue-report': 'รายงานเบิกจ่ายแยกตามหน่วยงาน' };
+// หน้าที่ผู้เยี่ยมชม (ยังไม่ login) เปิดได้
+const PUBLIC_PAGES: Page[] = ['stock'];
+// หน้าที่สิทธิ User เปิดได้ (Admin เปิดได้ทุกหน้า)
+const USER_PAGES: Page[] = ['issues', 'issue-report', 'stock'];
+const titles: Record<Page, string> = { overview: 'ภาพรวมคลังพัสดุ', supplies: 'รายการพัสดุและน้ำยา', vendors: 'บริษัทผู้ขาย', departments: 'หน่วยงานเบิก', staff: 'เจ้าหน้าที่', orders: 'ใบสั่งซื้อ', receipts: 'ใบรับเข้าคลัง', issues: 'ใบเบิกจ่าย', stock: 'ยอดคงคลังและยอดยกมา', stockcard: 'Stock Card', monthly: 'รายงานประจำเดือน', 'purchase-report': 'รายงานจัดซื้อ', 'issue-report': 'รายงานเบิกจ่ายแยกตามหน่วยงาน', users: 'จัดการผู้ใช้และสิทธิการใช้งาน' };
 const today = () => new Date().toISOString().slice(0, 10);
 const addDateDays = (value: string, days: number) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); date.setDate(date.getDate() + Number(days || 0)); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); };
 const fiscalYearFor = (value: string) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); return String(date.getFullYear() + 543 + (date.getMonth() >= 9 ? 1 : 0)); };
@@ -67,7 +77,13 @@ function App() {
   const [schemaReady, setSchemaReady] = useState(false);
   const [printDoc, setPrintDoc] = useState<{ kind: 'po' | 'issue' | 'receipt'; row: Row } | null>(null);
   const [purchasePrint, setPurchasePrint] = useState<Row | null>(null);
-  const activePage: Page = auth?.isLoggedIn ? page : 'stock';
+   const isAdmin = Boolean(auth?.isAdmin);
+  const canAccess = useCallback((p: Page) =>
+    !auth?.isLoggedIn ? PUBLIC_PAGES.includes(p) : isAdmin || USER_PAGES.includes(p),
+  [auth?.isLoggedIn, isAdmin]);
+  const activePage: Page = canAccess(page) ? page : (auth?.isLoggedIn && !isAdmin ? 'issues' : 'stock');
+
+
   const items = data.app_items ?? [];
   
   const [bundlePrint, setBundlePrint] = useState<Row | null>(null);
@@ -94,6 +110,18 @@ function App() {
       const results = await Promise.all(names.map((name) => supabase.from(name).select(name === 'inventory_balances' ? 'item_id,warehouse_id,on_hand_qty,reserved_qty,available_qty,updated_at' : '*').limit(5000)));
       const raw: Record<string, Row[]> = {};
       results.forEach((result, index) => { raw[names[index]] = result.error ? [] : result.data ?? []; });
+
+    // ===== กรองข้อมูลสำหรับ User (กันซ้ำกับ RLS อีกชั้น) =====
+      if (!auth?.isAdmin) {
+      const dept = String(auth?.departmentId ?? '');
+      raw.issues = raw.issues.filter((r) => String(r.department_id) === dept);
+      const issueIds = new Set(raw.issues.map((r) => String(r.id)));
+      raw.issue_lines = raw.issue_lines.filter((r) => issueIds.has(String(r.issue_id)));
+      raw.departments = raw.departments.filter((r) => String(r.id) === dept);
+      ['vendors', 'purchase_orders', 'purchase_order_lines', 'receipts', 'receipt_lines'].forEach((k) => { raw[k] = []; });
+    }
+
+
       const byId = (rows: Row[]) => new Map(rows.map((row) => [String(row.id), row]));
       const groups = byId(raw.item_groups); const uoms = byId(raw.uoms); const vendors = byId(raw.vendors); const departments = byId(raw.departments); const staff = byId(raw.staff);
       const active = (row: Row) => row.is_deleted !== true && row.is_active !== false;
@@ -101,7 +129,7 @@ function App() {
       const po = raw.purchase_orders.filter(active).map((row) => {
         const pnFromRemarks = String(row.remarks ?? '').match(/Purchase number ที่ระบุ:\s*([^\n]+)/)?.[1]?.trim() || '';
         const docNo = (pnFromRemarks && pnFromRemarks !== '—') ? pnFromRemarks : (row.purchase_number || row.order_number || row.id);
-        return { ...row, has_receipts:receiptPoIds.has(String(row.id)), purchase_number: docNo, doc_no: docNo, vendor_name: vendors.get(String(row.vendor_id))?.name ?? '—', ordered_on: row.order_date, note: row.remarks };
+        return { ...row, has_receipts:receiptPoIds.has(String(row.id)), purchase_number: docNo, doc_no: docNo, vendor_name: vendors.get(String(row.vendor_id))?.name ?? '—', vendor_tax_id: String(vendors.get(String(row.vendor_id))?.tax_id ?? ''), ordered_on: row.order_date, note: row.remarks };
       });
       const poMap = byId(po);
       const poLinePriceByKey = new Map<string, number>();
@@ -283,13 +311,18 @@ function App() {
       else setMessage('อ่านข้อมูลจากตารางเดิมของคลังแล้ว');
     } else { setData({}); setSchemaReady(false); }
     setLoading(false);
-  }, [auth?.isLoggedIn]);
+    }, [auth?.isLoggedIn, auth?.isAdmin, auth?.departmentId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { if (printDoc) document.title = `${printDoc.row.doc_no ?? 'เอกสาร'} · ${titles[printDoc.kind === 'po' ? 'orders' : printDoc.kind === 'issue' ? 'issues' : 'receipts']}`; else document.title = 'ระบบจัดซื้อและคลังพัสดุ'; }, [printDoc]);
 
   const filteredStock = useMemo(() => publicStock.filter((row) => `${row.item_code ?? ''} ${row.item_name ?? ''} ${row.warehouse ?? ''}`.toLowerCase().includes(query.toLowerCase())), [publicStock, query]);
-  const go = (next: Page) => { if (!auth?.isLoggedIn && next !== 'stock') { auth?.openLogin(); return; } setPage(next); setQuery(''); setPrintDoc(null); };
+  const go = (next: Page) => {
+    if (!auth?.isLoggedIn && !PUBLIC_PAGES.includes(next)) { auth?.openLogin(); return; }
+    if (!canAccess(next)) { window.alert('คุณไม่มีสิทธิเข้าถึงหน้านี้'); return; }
+    setPage(next); setQuery(''); setPrintDoc(null);
+  };
+
   const openCreate = (kind: ModalKind) => { if (!auth?.isLoggedIn) { auth?.openLogin(); return; } if (!schemaReady) { setMessage('กรุณาตรวจและรัน LEGACY_SCHEMA_SETUP.sql ก่อนสร้างข้อมูล'); return; } setModal(kind); };
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -607,7 +640,7 @@ function App() {
       setBusy(false);
     }
   }
-  const groupNames = [...new Set((auth?.isLoggedIn ? nav : nav.filter((entry) => entry.key === 'stock')).map((entry) => entry.group))];
+    const groupNames = [...new Set(nav.filter((entry) => canAccess(entry.key)).map((entry) => entry.group))];
   const filteredRows = (key: string) => (data[key] ?? []).filter((row) => JSON.stringify(row).toLowerCase().includes(query.toLowerCase()));
   const purchaseLines = data.app_purchase_order_lines ?? [];
   const poDateById = new Map((data.app_purchase_orders ?? []).map((p)=>[String(p.id), p.order_date ?? p.ordered_on ?? p.created_at ?? '']));
@@ -673,12 +706,13 @@ function App() {
     .monthly-table th{background:#e7f4ee;font-weight:800;color:#0f6658;white-space:nowrap}
     .ir-banner{background:#eaf5f0;border:1px solid #cfe6dc;border-radius:8px;padding:14px 16px;margin-bottom:22px;font-weight:700;font-size:17px;color:#0f4f44}
     .ir-sheet{margin-top:22px;border:1px dashed #b8d8cb;border-radius:8px;padding:14px}
-    .ir-meta{text-align:center;color:#000080;font-size:17px;font-weight:600;margin:6px 0 14px}
+    .ir-meta{text-align:center;color:#000080;font-size:19px;font-weight:600;margin:6px 0 14px}
     .ir-table-wrap{overflow-x:auto}
-    .ir-table{width:100%;border-collapse:collapse;font-size:16px;line-height:1.45;color:#000080}
-    .ir-table th,.ir-table td{border:1px solid #cfe3da;padding:10px 12px;white-space:nowrap;text-align:left;vertical-align:middle}
-    .ir-table th{background:#e7f4ee;color:#0f6658;font-weight:800;font-size:16px}
-    .ir-table td.wrap{white-space:normal;min-width:300px}
+    .ir-table{width:100%;border-collapse:collapse;font-size:18.5px;line-height:1.5;color:#000080}
+    .ir-table th,.ir-table td{border:1px solid #cfe3da;padding:12px 14px;white-space:nowrap;text-align:left;vertical-align:middle}
+    .ir-table th{background:#e7f4ee;color:#0f6658;font-weight:800;font-size:1ุ6px}
+    .ir-table td.wrap{white-space:normal;min-width:340px}
+    .ir-table th,.ir-table td{font-size:16px!important;line-height:1.5!important}
     .ir-table tbody tr:nth-child(even){background:#f7fbf9}
     .ir-table tbody tr:hover{background:#e9f4f0}
     .ir-table .num{text-align:right;font-variant-numeric:tabular-nums}
@@ -847,9 +881,144 @@ function App() {
     /* ปรับปรุง (วันที่) */
     .stock-list-table th:nth-child(8),
     .stock-list-table td:nth-child(8){width:115px;white-space:nowrap}
+    
 
     /* กันข้อความทุกช่องล้นไปทับช่องข้าง ๆ */
     .stock-list-table td{overflow:hidden;vertical-align:middle}
+
+    .app-shell { display: flex; min-height: 100vh; width: 100%; }
+    .sidebar { width: 260px; min-width: 260px; background: #134b3d; color: #fff; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; z-index: 100; }
+    .main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #f4f7f5; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #fff; border-bottom: 1px solid #e2e8e4; position: sticky; top: 0; z-index: 50; }
+    .page-content { padding: 24px; flex: 1; }
+    .sidebar-bottom { margin-top: auto; padding: 16px; border-top: 1px solid rgba(255,255,255,0.1); }
+    .profile-row { display: flex; align-items: center; gap: 10px; width: 100%; background: rgba(255,255,255,0.06); border: 0; border-radius: 10px; padding: 10px; color: #fff; cursor: pointer; text-align: left; }
+    .profile-row:hover { background: rgba(255,255,255,0.12); }
+    .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: #e0a115; color: #fff; }
+    .profile-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .profile-copy strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .profile-copy span { font-size: 11.5px; opacity: 0.8; }
+    .auth-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 16px;
+    }
+    .auth-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 28px;
+      width: 100%;
+      max-width: 440px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+      position: relative;
+    }
+    .auth-close {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      border: 0;
+      background: #f1f5f9;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      color: #64748b;
+    }
+    .auth-close:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+    .auth-tabs {
+      display: flex;
+      gap: 8px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .auth-tabs button {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      padding: 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .auth-tabs button.active {
+      background: #fff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .auth-form label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .auth-form input, .auth-form select {
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: inherit;
+      color: #0f172a;
+      outline: none;
+    }
+    .auth-form input:focus, .auth-form select:focus {
+      border-color: #134b3d;
+      box-shadow: 0 0 0 3px rgba(19, 75, 61, 0.12);
+    }
+    .auth-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .auth-muted {
+      font-size: 12.5px;
+      color: #64748b;
+      margin: 2px 0;
+    }
+    .auth-error {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .auth-submit {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 11px;
+      border: 0;
+      border-radius: 8px;
+      background: #134b3d;
+      color: #fff;
+      font-weight: 650;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .auth-submit:hover {
+      background: #0f3d31;
+    }
+
 
     `}</style>
        
@@ -857,13 +1026,18 @@ function App() {
     
     
     
-    <aside className="sidebar"><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && (auth?.isLoggedIn || item.key === 'stock')).map((item) => <button className={`nav-item ${activePage === item.key ? 'active' : ''}`} key={item.key} onClick={() => go(item.key)}><item.icon size={17}/><span>{item.label}</span></button>)}</div>)}</nav><div className="sidebar-bottom"><button className="profile-row" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}><div className="avatar avatar-dark">{auth?.isLoggedIn ? auth.userEmail.slice(0,1).toUpperCase() : 'ผ'}</div><div className="profile-copy"><strong>{auth?.isLoggedIn ? auth.userEmail : 'ผู้เยี่ยมชม'}</strong><span>{auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบเพื่อทำรายการ'}</span></div>{auth?.isLoggedIn ? <LogOut size={16}/> : <LogIn size={16}/>}</button></div></aside>
+    <aside className="sidebar"><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && canAccess(item.key)
+).map((item) => <button className={`nav-item ${activePage === item.key ? 'active' : ''}`} key={item.key} onClick={() => go(item.key)}><item.icon size={17}/><span>{item.label}</span></button>)}</div>)}</nav><div className="sidebar-bottom"><button className="profile-row" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}><div className="avatar avatar-dark">{auth?.isLoggedIn ? auth.userEmail.slice(0,1).toUpperCase() : 'ผ'}</div><div className="profile-copy"><strong>{auth?.isLoggedIn ? auth.userEmail : 'ผู้เยี่ยมชม'}</strong><span>{auth?.isLoggedIn ? `${isAdmin ? 'Admin' : 'User'} · ออกจากระบบ` : 'เข้าสู่ระบบเพื่อทำรายการ'}</span>
+</div>{auth?.isLoggedIn ? <LogOut size={16}/> : <LogIn size={16}/>}</button></div></aside>
     <main className="main-area"><header className="topbar"><div className="breadcrumbs"><span>ระบบจัดซื้อและคลัง</span><span> / </span><strong>{labelFor(activePage)}</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นหารายการ..."/></label><button className="button button-outline small-button" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}>{auth?.isLoggedIn ? <LogOut size={14}/> : <LogIn size={14}/>} {auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบ'}</button></div></header>
-      <div className="page-content"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot"/> คลังพัสดุ / {labelFor(activePage)}</div><h1>{titles[activePage]}</h1><p>ข้อมูลจาก Supabase · การรับเข้าและเบิกจ่ายบันทึกยอดคลังเป็นธุรกรรมเดียวกัน</p></div><div className="heading-actions">{activePage === 'supplies' && <button className="button button-primary" onClick={() => openCreate('supplies')}><Plus size={16}/>เพิ่มรายการ</button>}{activePage === 'vendors' && <button className="button button-primary" onClick={() => openCreate('vendors')}><Plus size={16}/>เพิ่มผู้ขาย</button>}{activePage === 'departments' && <button className="button button-primary" onClick={() => openCreate('departments')}><Plus size={16}/>เพิ่มหน่วยงาน</button>}{activePage === 'staff' && <button className="button button-primary" onClick={() => openCreate('staff')}><Plus size={16}/>เพิ่มเจ้าหน้าที่</button>}{activePage === 'orders' && <button className="button button-primary" onClick={() => openCreate('orders')}><Plus size={16}/>สร้างใบสั่งซื้อ</button>}{activePage === 'receipts' && <button className="button button-primary" onClick={() => openCreate('receipts')}><Plus size={16}/>บันทึกรับเข้า</button>}{activePage === 'issues' && <button className="button button-primary" onClick={() => openCreate('issues')}><Plus size={16}/>สร้างใบเบิก</button>}{activePage === 'stock' && auth?.isLoggedIn && <button className="button button-primary" onClick={() => openCreate('opening')}><Plus size={16}/>บันทึกยอดยกมา</button>}<button className="button button-outline small-button" onClick={() => window.print()}><Printer size={15}/>พิมพ์ / PDF</button></div></div>
+      <div className="page-content"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot"/> คลังพัสดุ / {labelFor(activePage)}</div><h1>{titles[activePage]}</h1><p>ข้อมูลจาก Supabase · การรับเข้าและเบิกจ่ายบันทึกยอดคลังเป็นธุรกรรมเดียวกัน</p></div><div className="heading-actions">{activePage === 'supplies' && <button className="button button-primary" onClick={() => openCreate('supplies')}><Plus size={16}/>เพิ่มรายการ</button>}{activePage === 'vendors' && <button className="button button-primary" onClick={() => openCreate('vendors')}><Plus size={16}/>เพิ่มผู้ขาย</button>}{activePage === 'departments' && <button className="button button-primary" onClick={() => openCreate('departments')}><Plus size={16}/>เพิ่มหน่วยงาน</button>}{activePage === 'staff' && <button className="button button-primary" onClick={() => openCreate('staff')}><Plus size={16}/>เพิ่มเจ้าหน้าที่</button>}{activePage === 'orders' && <button className="button button-primary" onClick={() => openCreate('orders')}><Plus size={16}/>สร้างใบสั่งซื้อ</button>}{activePage === 'receipts' && <button className="button button-primary" onClick={() => openCreate('receipts')}><Plus size={16}/>บันทึกรับเข้า</button>}{activePage === 'issues' && <button className="button button-primary" onClick={() => openCreate('issues')}><Plus size={16}/>สร้างใบเบิก</button>}{activePage === 'stock' && isAdmin && <button
+ className="button button-primary" onClick={() => openCreate('opening')}><Plus size={16}/>บันทึกยอดยกมา</button>}<button className="button button-outline small-button" onClick={() => window.print()}><Printer size={15}/>พิมพ์ / PDF</button></div></div>
       <div className={`connection-banner ${loading ? 'checking' : schemaReady || !auth?.isLoggedIn ? 'ready' : 'permission'}`}><div className="connection-symbol">{loading ? <Activity size={16}/> : schemaReady || !auth?.isLoggedIn ? <Check size={16}/> : <AlertTriangle size={16}/>}</div><div className="connection-copy"><strong>{loading ? 'กำลังโหลดข้อมูล' : schemaReady ? 'เชื่อมต่อระบบจัดซื้อและคลังแล้ว' : auth?.isLoggedIn ? 'ต้องติดตั้ง schema ระบบงานก่อน' : 'ข้อมูลคลังสาธารณะ'}</strong><span>{message}</span></div><button onClick={() => void refresh()}>รีเฟรช</button></div>
       {!schemaReady && auth?.isLoggedIn && <div className="notice" style={{background:'#fff7e8',border:'1px solid #f1d5a5',borderRadius:10,padding:12,margin:'12px 0',fontSize:13}}><AlertTriangle size={15}/> เปิดไฟล์ <code>LEGACY_SCHEMA_SETUP.sql</code> (ตรวจสอบก่อน) แล้วรันใน Supabase → SQL Editor เพื่อเปิดสิทธิ์อ่านและติดตั้ง RPC บนตารางเดิมก่อนใช้ปุ่มบันทึก</div>}
+      {activePage === 'users' && isAdmin && <UsersAdminPage />}
+
       {activePage === 'overview' && <Overview data={data} stock={publicStock} loading={loading} go={go}/>}
-      {activePage === 'stock' && <StockPage rows={filteredStock} authenticated={Boolean(auth?.isLoggedIn)} onOpening={() => openCreate('opening')} />}
+      {activePage === 'stock' && <StockPage rows={filteredStock} authenticated={isAdmin} onOpening={() => openCreate('opening')} />}
       {activePage === 'supplies' && <MasterPage page="supplies" rows={filteredRows('app_items').map((row)=>({...row,purchase_price:purchasePriceOf(row.id)}))} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'supplies',row})} onDelete={(row)=>void deleteRecord('supplies',row)} busy={busy}/>}
       {activePage === 'vendors' && <MasterPage page="vendors" rows={filteredRows('app_vendors')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'vendors',row})} onDelete={(row)=>void deleteRecord('vendors',row)} busy={busy}/>}
       {activePage === 'departments' && <MasterPage page="departments" rows={filteredRows('app_departments')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'departments',row})} onDelete={(row)=>void deleteRecord('departments',row)} busy={busy}/>}
@@ -935,6 +1109,9 @@ const isCancelledMovement = (row: Row) => {
   return /REVERS|CANCEL|VOID/.test(t) || ['CANCELLED', 'REVERSED', 'VOIDED'].includes(st) || row.is_reversal === true || row.is_cancelled === true;
 };
 
+// ใบเบิก/ใบรับที่ถูก "กลับรายการ" หรือ "ยกเลิก" (ดูจากความเห็นล่าสุดใน Audit log) — ใช้ต่อท้ายประเภทว่า "(ยกเลิก)" ด้วย
+const isCancelledNote = (note?: string) => /^\s*(กลับรายการ|ยกเลิก)/.test(String(note ?? ''));
+
 // พิมพ์ HTML ที่สร้างเองผ่าน iframe ซ่อน — ไม่พึ่ง CSS ของหน้าแอป จึงพิมพ์ได้เฉพาะ Stock Card ตามรูปแบบที่กำหนด
 const printHtmlInFrame = (html: string) => {
   const frame = document.createElement('iframe');
@@ -997,7 +1174,8 @@ function buildStockCardPrintHtml({ cards, fiscalYear, displayMode, uoms, receipt
       const isWaste = t.includes('WASTE');
       const isAdj = t.includes('ADJUST');
       const cancelled = isCancelledMovement(row);
-      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled ? ' (ยกเลิก)' : '');
+      const docNote = !isOpening && !isWaste && !isAdj ? (auditNote?.(isReceipt ? 'receipts' : 'issues', String(row.source_id || row.reference_id || '')) ?? '') : '';
+      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled || isCancelledNote(docNote) ? ' (ยกเลิก)' : '');
       const refKey = String(row.source_id || row.reference_id || '');
       const ref: string[] = [];
       if (isReceipt) {
@@ -1236,7 +1414,8 @@ function StockCardView({ movements, items, receipts, issues, uoms = [], auditLog
                       const isWaste = typeBase.includes('WASTE');
                       const isAdj = typeBase.includes('ADJUST');
                       const cancelled = isCancelledMovement(row);
-                      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled ? ' (ยกเลิก)' : '');
+                      const docNote = !isOpening && !isWaste && !isAdj ? (noteOf(isReceipt ? 'receipts' : 'issues', String(row.source_id || row.reference_id || ''))) : '';
+                      const typeLabel = (isOpening ? 'ยอดยกมา' : isReceipt ? 'รับเข้า' : isWaste ? 'WASTE' : isAdj ? 'ปรับยอด' : 'จ่ายออก') + (cancelled || isCancelledNote(docNote) ? ' (ยกเลิก)' : '');
                       const typeClass = cancelled ? 'stock-type-cancelled' : isOpening ? 'stock-type-opening' : isReceipt ? 'stock-type-in' : isWaste ? 'stock-type-waste' : isAdj ? 'stock-type-adj' : 'stock-type-out';
 
                       let refDisplay = row.doc_no || '—';
@@ -2558,7 +2737,8 @@ const issueLineFields=Array.from({length:lineCount},(_,index)=>{
     <div className="issue-col-left">
       <label>เลขที่ใบเบิก <input name="issue_doc_no" defaultValue={issueNumber} readOnly/></label>
       <label>ปีงบประมาณ พ.ศ. *<input name="issue_fiscal_year" type="number" min="2500" max="2600" required value={issueFiscalYear} onChange={(e)=>{setIssueFiscalYear(e.target.value);}}/></label>
-      <label>หน่วยงานผู้เบิก *<select name="department_id" required defaultValue=""><option value="" disabled>เลือกหน่วยงาน</option>{departments.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+      <label>หน่วยงานผู้เบิก *<select name="department_id" required defaultValue={departments.length === 1 ? String(departments[0].id) : ''}>
+      <option value="" disabled>เลือกหน่วยงาน</option>{departments.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
       <label>ผู้เบิก *<select name="requested_by_staff_id" required defaultValue=""><option value="" disabled>เลือกเจ้าหน้าที่</option>{staff.map((x)=><option key={x.id} value={x.id}>{x.full_name}</option>)}</select></label>
       <label className="wide">วัตถุประสงค์/หมายเหตุ *<textarea name="issue_purpose" rows={2} required/></label>
       <label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label>
@@ -2971,8 +3151,10 @@ function DocumentModal({ kind, row, items, lines, onClose, onPurchasePrint, onBu
   const title=kind==='po'?'ใบสั่งซื้อพัสดุ':kind==='issue'?'ใบเบิกพัสดุ':'ใบตรวจรับพัสดุ';
   const documentNumber=row.doc_no??'—';
   const person=kind==='po'?row.vendor_name:kind==='issue'?row.department_name:row.vendor_name;
+  const poNoteLines=docLines.map((line)=>{const item=items.find((x)=>x.id===line.item_id);const qty=Number(line.pack_qty??line.quantity);const price=Number(line.unit_price);return {name:String(item?.name??line.item_id),qty,price,total:qty*price};});
+  const poNoteItemNames=poNoteLines.map((l)=>l.name).join(', ');
   return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className="modal" style={{maxWidth:900,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-actions no-print" style={{justifyContent:'space-between',marginTop:0}}><strong>{title} · {documentNumber}</strong><div className="simple-actions">{kind==='po'&&onPurchasePrint&&<button className="action-btn action-primary" onClick={onPurchasePrint}><Printer size={14}/>พิมพ์แบบจัดจ้าง</button>}{kind==='po'&&onBundlePrint&&<button className="action-btn action-primary" onClick={onBundlePrint}><Printer size={14}/>พิมพ์ใบจัดซื้อ</button>}{kind==='po'&&onBundlePrintV2&&<button className="action-btn action-primary" onClick={onBundlePrintV2}><Printer size={14}/>พิมพ์ใบจัดซื้อVer2</button>}{kind==='receipt'&&onReceiptPrint&&<button className="action-btn action-primary" onClick={onReceiptPrint}><Printer size={14}/>พิมพ์ใบตรวจรับ</button>}{kind==='issue'&&<button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button>}<button className="action-btn" onClick={onClose}>ปิด</button></div>
-  </div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':row.status==='REVERSED'?'กลับรายการแล้ว · คืนยอดคลังเรียบร้อยแล้ว':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><colgroup><col style={{width:'5%'}} /><col style={{width:'42%'}} /><col style={{width:'14%'}} /><col style={{width:'12%'}} />{kind==='po'&&<><col style={{width:'13.5%'}} /><col style={{width:'13.5%'}} /></>}</colgroup><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td style={{whiteSpace:'normal',wordBreak:'break-word'}}>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div><p>หมายเหตุ: {row.note??'—'}</p><div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
+  </div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':row.status==='REVERSED'?'กลับรายการแล้ว · คืนยอดคลังเรียบร้อยแล้ว':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><colgroup><col style={{width:'5%'}} /><col style={{width:'42%'}} /><col style={{width:'14%'}} /><col style={{width:'12%'}} />{kind==='po'&&<><col style={{width:'13.5%'}} /><col style={{width:'13.5%'}} /></>}</colgroup><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td style={{whiteSpace:'normal',wordBreak:'break-word'}}>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div>{kind==='po'?<div style={{margin:'12px 0'}}><p><strong>หมายเหตุ:</strong> เลขที่ใบจัดซื้อ {documentNumber}　วันที่สั่งซื้อ {dateText(row.ordered_on)}　บริษัท {row.vendor_name??'—'}　เลขประจำตัวผู้เสียภาษี {row.vendor_tax_id||'—'}</p><p style={{margin:'4px 0'}}>วัสดุวิทยาศาสตร์การแพทย์ ( {poNoteItemNames||'—'} )</p>{poNoteLines.map((l,i)=><p key={i} style={{margin:'2px 0'}}>{poNoteLines.length>1?`${i+1}. `:''}{l.name}　จำนวน {l.qty.toLocaleString('th-TH')} Pack　ราคา {money(l.price)} บาท　มูลค่ารวม {money(l.total)} บาท</p>)}<p style={{margin:'4px 0'}}>ใช้ในการตรวจวิเคราะห์ทางห้องปฏิบัติการ</p></div>:<p>หมายเหตุ: {row.note??'—'}</p>}<div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
 }
   
 export default App;

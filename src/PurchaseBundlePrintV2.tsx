@@ -210,6 +210,98 @@ export default function PurchaseBundlePrintV2({ row, lines, items, vendors, staf
     'การประเมินผลการปฏิบัติงานของผู้ประกอบการ หน่วยงานของรัฐสามารถนำผลการปฏิบัติงานแล้วเสร็จตามสัญญาหรือข้อตกลงของคู่สัญญาเพื่อนำมาประเมินผลการปฏิบัติงานของผู้ประกอบการ',
   ];
 
+  /* หน้า 4 รายงานขอซื้อ — small=true คือหน้าที่ทำเพิ่ม (ตารางฟอนต์เล็กลง) */
+  const reportPage = (small: boolean) => (
+        <section className={`page page-compact${small ? ' page-fit' : ''}`}>
+          {memoHead(`ขออนุมัติจัดซื้อ ${s.category} โดยวิธีเฉพาะเจาะจง`)}
+          <p className="body">ด้วย {s.orgName} อำเภอ{s.district} จังหวัด{s.province} มีความประสงค์จะซื้อ{s.category} จำนวน {n} รายการ โดยวิธีเฉพาะเจาะจง จึงขอรายงานขอซื้อตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ.๒๕๖๐ ข้อ ๒๒ ซึ่งมีรายละเอียด ดังต่อไปนี้</p>
+          <p>๑. เหตุผลความจำเป็นที่ต้องซื้อ {th(s.purpose)}</p>
+          <p>๒. รายละเอียดคุณลักษณะเฉพาะของพัสดุที่จะซื้อ/จ้าง และ ๓) ราคากลางของพัสดุที่จะซื้อหรือจ้าง เนื่องจากไม่มีราคาที่ได้มาจากการคำนวณตามหลักเกณฑ์ที่คณะกรรมการราคากลางกำหนด และไม่มีราคาที่ได้มาจากฐานข้อมูลอ้างอิงพัสดุที่กรมบัญชีกลางจัดทำและไม่มีราคามาตรฐานที่สำนักงบประมาณหรือหน่วยกลางอื่นกำหนด จึงใช้ราคาจากการสืบราคาจากท้องตลาด</p>
+
+          <table className={`tb tb-official${small ? ' tb-small' : ''}`}>
+            <colgroup>
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '38%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '10%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th rowSpan={2}>ลำดับ</th>
+                <th rowSpan={2}>รายการ</th>
+                <th colSpan={3}>ความต้องการจัดหาครั้งนี้</th>
+                <th rowSpan={2}>ราคา<br/>กลาง</th>
+                <th rowSpan={2}>ราคาซื้อ<br/>หลังสุด</th>
+              </tr>
+              <tr>
+                <th>จำนวนหน่วย</th>
+                <th>ราคาต่อหน่วย</th>
+                <th>ราคารวม</th>
+              </tr>
+            </thead>
+            <tbody>
+              {docLines.map((l, i) => (
+                <tr key={i}>
+                  <td className="ctr">{th(i + 1)}</td>
+                  <td>{l.name}</td>
+                  <td className="ctr">{th(l.qty)} {l.unit}</td>
+                  <td className="num">{m2(l.price)}</td>
+                  <td className="num">{m2(l.amount)}</td>
+                  <td className="num">{m2(l.amount)}</td>
+                  <td className="ctr">{l.lastPrice}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <p className="body">รวม {n} รายการ จำนวน {totalText}</p>
+          <p>๔. วงเงินที่จะซื้อ/จ้าง จะซื้อในวงเงิน {totalText} ซึ่งเป็นราคารวมภาษีมูลค่าเพิ่ม ๗% ไว้ด้วยแล้ว โดยเบิกจ่ายจากเงินนอกงบประมาณจาก{s.budgetSource}</p>
+          <p>๕. กำหนดเวลาที่ต้องการใช้พัสดุใช้งาน {thDate(dueDate)} กำหนดเวลาการส่งมอบภายใน {th(deliveryDays)} วัน นับถัดจากวันรับใบสั่งซื้อ/จ้าง<br/>สถานที่ส่งมอบ ณ {th(s.deliveryPlace)}</p>
+          <p>๖. วิธีที่จะซื้อ และเหตุผลที่ต้องซื้อ <span className="auth-txt">{th(s.authorityText)}</span></p>
+          <p>๗. หลักเกณฑ์การพิจารณาคัดเลือกข้อเสนอ การพิจารณาคัดเลือกข้อเสนอโดยใช้เกณฑ์ราคา</p>
+          <p>๘. การขออนุมัติแต่งตั้งคณะกรรมการต่าง ๆ ขอแต่งตั้งรายชื่อดังต่อไปนี้เป็นผู้ตรวจรับพัสดุ ดังนี้</p>
+          <p className="ind">- {inspectorLine} ผู้ตรวจรับพัสดุ</p>
+
+          <table className={`tb tb-budget${small ? ' tb-small' : ''}`}>
+            <colgroup>
+              <col style={{ width: '19%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '23%' }} />
+              <col style={{ width: '17%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>รหัสแผนงาน/โครงการ</th>
+                <th>ยอดเงินที่ได้รับจัดสรร</th>
+                <th>ยอดเงินที่จัดซื้อ/จ้าง แล้ว</th>
+                <th>ยอดเงินที่ขอจัดซื้อ/จ้าง ครั้งนี้</th>
+                <th>ยอดเงินคงเหลือ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="ctr">-</td>
+                <td className="ctr">-</td>
+                <td className="ctr">-</td>
+                <td className="ctr">-</td>
+                <td className="ctr">-</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <p className="body">จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบขอได้โปรด ๑. อนุมัติให้ดำเนินการ ตามรายละเอียดในรายงานขอซื้อดังกล่าวข้างต้น ๒. ลงนามในคำสั่งแต่งตั้งผู้ตรวจรับพัสดุ</p>
+          {sig(s.officer, 'เจ้าหน้าที่', true)}
+          {approve(
+            ['- ตรวจสอบแล้วเห็นว่าพัสดุมีคุณลักษณะและราคาเหมาะสม', '- เห็นควรลงนามให้ความเห็นชอบ และอนุมัติการแต่งตั้งคณะกรรมการฯ'],
+            [`คำสั่ง ${s.governor}`, '- เห็นชอบ/อนุมัติ'],
+          )}
+        </section>
+  );
+
   return createPortal(
     <div className="pb2-root">
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap"/>
@@ -321,94 +413,11 @@ export default function PurchaseBundlePrintV2({ row, lines, items, vendors, staf
         </section>
 
         {/* ===== หน้า 4 รายงานขอซื้อ ===== */}
-        <section className="page page-compact">
-          {memoHead(`ขออนุมัติจัดซื้อ ${s.category} โดยวิธีเฉพาะเจาะจง`)}
-          <p className="body">ด้วย {s.orgName} อำเภอ{s.district} จังหวัด{s.province} มีความประสงค์จะซื้อ{s.category} จำนวน {n} รายการ โดยวิธีเฉพาะเจาะจง จึงขอรายงานขอซื้อตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ.๒๕๖๐ ข้อ ๒๒ ซึ่งมีรายละเอียด ดังต่อไปนี้</p>
-          <p>๑. เหตุผลความจำเป็นที่ต้องซื้อ {th(s.purpose)}</p>
-          <p>๒. รายละเอียดคุณลักษณะเฉพาะของพัสดุที่จะซื้อ/จ้าง และ ๓) ราคากลางของพัสดุที่จะซื้อหรือจ้าง เนื่องจากไม่มีราคาที่ได้มาจากการคำนวณตามหลักเกณฑ์ที่คณะกรรมการราคากลางกำหนด และไม่มีราคาที่ได้มาจากฐานข้อมูลอ้างอิงพัสดุที่กรมบัญชีกลางจัดทำและไม่มีราคามาตรฐานที่สำนักงบประมาณหรือหน่วยกลางอื่นกำหนด จึงใช้ราคาจากการสืบราคาจากท้องตลาด</p>
+        {/* ===== หน้า 4 รายงานขอซื้อ ===== */}
+        {reportPage(false)}
 
-          <table className="tb tb-official">
-            <colgroup>
-              <col style={{ width: '6%' }} />
-              <col style={{ width: '38%' }} />
-              <col style={{ width: '11%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '11%' }} />
-              <col style={{ width: '10%' }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th rowSpan={2}>ลำดับ</th>
-                <th rowSpan={2}>รายการ</th>
-                <th colSpan={3}>ความต้องการจัดหาครั้งนี้</th>
-                <th rowSpan={2}>ราคา<br/>กลาง</th>
-                <th rowSpan={2}>ราคาซื้อ<br/>หลังสุด</th>
-              </tr>
-              <tr>
-                <th>จำนวนหน่วย</th>
-                <th>ราคาต่อหน่วย</th>
-                <th>ราคารวม</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docLines.map((l, i) => (
-                <tr key={i}>
-                  <td className="ctr">{th(i + 1)}</td>
-                  <td>{l.name}</td>
-                  <td className="ctr">{th(l.qty)} {l.unit}</td>
-                  <td className="num">{m2(l.price)}</td>
-                  <td className="num">{m2(l.amount)}</td>
-                  <td className="num">{m2(l.amount)}</td>
-                  <td className="ctr">{l.lastPrice}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <p className="body">รวม {n} รายการ จำนวน {totalText}</p>
-          <p>๔. วงเงินที่จะซื้อ/จ้าง จะซื้อในวงเงิน {totalText} ซึ่งเป็นราคารวมภาษีมูลค่าเพิ่ม ๗% ไว้ด้วยแล้ว โดยเบิกจ่ายจากเงินนอกงบประมาณจาก{s.budgetSource}</p>
-          <p>๕. กำหนดเวลาที่ต้องการใช้พัสดุใช้งาน {thDate(dueDate)} กำหนดเวลาการส่งมอบภายใน {th(deliveryDays)} วัน นับถัดจากวันรับใบสั่งซื้อ/จ้าง<br/>สถานที่ส่งมอบ ณ {th(s.deliveryPlace)}</p>
-          <p>๖. วิธีที่จะซื้อ และเหตุผลที่ต้องซื้อ <span className="auth-txt">{th(s.authorityText)}</span></p>
-          <p>๗. หลักเกณฑ์การพิจารณาคัดเลือกข้อเสนอ การพิจารณาคัดเลือกข้อเสนอโดยใช้เกณฑ์ราคา</p>
-          <p>๘. การขออนุมัติแต่งตั้งคณะกรรมการต่าง ๆ ขอแต่งตั้งรายชื่อดังต่อไปนี้เป็นผู้ตรวจรับพัสดุ ดังนี้</p>
-          <p className="ind">- {inspectorLine} ผู้ตรวจรับพัสดุ</p>
-
-          <table className="tb tb-budget">
-            <colgroup>
-              <col style={{ width: '19%' }} />
-              <col style={{ width: '20%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '23%' }} />
-              <col style={{ width: '17%' }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>รหัสแผนงาน/โครงการ</th>
-                <th>ยอดเงินที่ได้รับจัดสรร</th>
-                <th>ยอดเงินที่จัดซื้อ/จ้าง แล้ว</th>
-                <th>ยอดเงินที่ขอจัดซื้อ/จ้าง ครั้งนี้</th>
-                <th>ยอดเงินคงเหลือ</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="ctr">-</td>
-                <td className="ctr">-</td>
-                <td className="ctr">-</td>
-                <td className="ctr">-</td>
-                <td className="ctr">-</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <p className="body">จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบขอได้โปรด ๑. อนุมัติให้ดำเนินการ ตามรายละเอียดในรายงานขอซื้อดังกล่าวข้างต้น ๒. ลงนามในคำสั่งแต่งตั้งผู้ตรวจรับพัสดุ</p>
-          {sig(s.officer, 'เจ้าหน้าที่', true)}
-          {approve(
-            ['- ตรวจสอบแล้วเห็นว่าพัสดุมีคุณลักษณะและราคาเหมาะสม', '- เห็นควรลงนามให้ความเห็นชอบ และอนุมัติการแต่งตั้งคณะกรรมการฯ'],
-            [`คำสั่ง ${s.governor}`, '- เห็นชอบ/อนุมัติ'],
-          )}
-        </section>
+        {/* ===== หน้า 4 (ทำเพิ่ม) รายงานขอซื้อ — ตารางฟอนต์เล็กลง ===== */}
+        {reportPage(true)}
 
         {/* ===== หน้า 6 คำสั่งแต่งตั้งผู้ตรวจรับ ===== */}
         <section className="page">
@@ -455,7 +464,7 @@ export default function PurchaseBundlePrintV2({ row, lines, items, vendors, staf
             </tr></thead>
             <tbody>
               <tr>
-                <td className="consider-list">{docLines.map((l, i) => <div key={i}>{lineText(l)}</div>)}</td>
+                <td className="consider-list">{itemNames} จำนวน {th(1)} ครั้ง</td>
                 <td>{vendorName}</td>
                 <td className="num">{m2(total)}</td>
                 <td className="num">{m2(total)}</td>
@@ -614,7 +623,7 @@ const CSS = `
 .pb2-doc table.tb td.num{white-space:nowrap!important;word-break:normal}
 
 /* ตารางสไตล์ Tahoma 10pt/9pt ตาม PDF ต้นฉบับ (หน้า 2 และ หน้า 4) */
-.pb2-doc table.tb.tb-official{font-family:'TH Sarabun New','Tahoma','Sarabun',sans-serif}
+.pb2-doc table.tb.tb-official{font-family:'TH Sarabun New','Sarabun',sans-serif}
 .pb2-doc table.tb.tb-official th{font-size:12pt!important;font-weight:700!important;padding:3px 4px!important}
 .pb2-doc table.tb.tb-official td{font-size:12pt!important;line-height:1.25!important;padding:2.5px 5px!important}
 .pb2-doc table.tb.tb-official tr.sum-row td{font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:12pt!important;padding:3px 6px!important}
@@ -623,6 +632,21 @@ const CSS = `
 .pb2-doc table.tb.tb-budget th,.pb2-doc table.tb.tb-budget td{font-size:10.5pt!important;font-weight:400!important;padding:2px 4px!important}
 .pb2-doc table.tb.tb-budget th{font-weight:700!important}
 
+/* หน้า 4 ที่ทำเพิ่ม: ย่อทั้งหน้าให้พิมพ์ได้ใน 1 หน้า A4 (รวมบล็อกลงนามความเห็น) */
+.pb2-doc .page.page-fit{font-size:12.5pt;line-height:1.15;padding:5mm 10mm 4mm 12mm;min-height:0!important;height:296mm!important}
+.pb2-doc .page.page-fit .memo-top{height:1.7cm;margin-bottom:.1cm}
+.pb2-doc .page.page-fit .garuda{height:1.6cm}
+.pb2-doc .page.page-fit .memo-title{font-size:14pt}
+.pb2-doc .page.page-fit p{margin:.05cm 0}
+.pb2-doc .page.page-fit .hl.to{margin-top:.05cm;margin-bottom:.05cm}
+.pb2-doc .page.page-fit .auth-txt{font-size:10pt;line-height:1.12}
+.pb2-doc .page.page-fit .sig{margin-top:.35cm}
+.pb2-doc .page.page-fit .appr{margin-top:.1cm}
+.pb2-doc .page.page-fit table.tb{margin:.08cm 0!important}
+.pb2-doc table.tb.tb-official.tb-small th{font-size:9.5pt!important;padding:1px 3px!important;line-height:1.1!important}
+.pb2-doc table.tb.tb-official.tb-small td{font-size:9.5pt!important;line-height:1.1!important;padding:1px 4px!important}
+.pb2-doc table.tb.tb-budget.tb-small th,.pb2-doc table.tb.tb-budget.tb-small td{font-size:8.5pt!important;padding:1px 3px!important;line-height:1.1!important}
+
 /* ตารางรายงานผลการพิจารณา (หน้า 8) */
 .pb2-doc table.tb.tb-consider th{font-size:12pt!important;padding:3px 5px!important}
 .pb2-doc table.tb.tb-consider td{font-size:12pt!important;vertical-align:top!important;padding:4px 6px!important}
@@ -630,7 +654,7 @@ const CSS = `
 
 /* ตารางใบสั่งซื้อ (หน้า 9) — บีบความสูงแถวให้กระชับพอดีตัวอักษรเหมือน PDF ราชการ */
 .pb2-doc table.tb.tb-po th{font-size:12pt!important;padding:2px 5px!important;line-height:1.15!important}
-.pb2-doc table.tb.tb-po tr.po-item td{font-family:'TH Sarabun New','Tahoma','Sarabun',sans-serif;font-size:13pt!important;padding:2px 6px!important;line-height:1.2!important}
+.pb2-doc table.tb.tb-po tr.po-item td{font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:13pt!important;padding:2px 6px!important;line-height:1.2!important}
 .pb2-doc table.tb.tb-po tr.po-sum td{font-size:12pt!important;padding:1.5px 6px!important;line-height:1.15!important}
 
 .pb2-doc .small{font-size:10.5pt;line-height:1.3}
