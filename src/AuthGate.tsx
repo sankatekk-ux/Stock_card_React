@@ -27,17 +27,21 @@ export const AuthContext = createContext<AuthState | null>(null);
 const EMAIL_DOMAIN = 'labstock.local'; // เอาขีดล่างออกให้เหลือแค่นี้พอครับ
 
 
-/** แปลง username อะไรก็ได้เป็นอีเมลภายในแบบปลอดภัย (รองรับ HTTP และ HTTPS) */
+/** ถ้าผู้ใช้กรอกอีเมลจริง ใช้อีเมลนั้นเลย ถ้ากรอกชื่อผู้ใช้ จะแปลงเป็นอีเมลภายใน */
 export async function usernameToEmail(username: string) {
   const norm = username.trim().toLowerCase();
-  // แปลง username ให้เป็นตัวอักษรภาษาอังกฤษและตัวเลขล้วนๆ (ไม่มีอักขระพิเศษ)
+
+  // กรอกเป็นอีเมลอยู่แล้ว เช่น sankatekk@gmail.com
+  if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(norm)) {
+    return norm;
+  }
+
+  // กรอกเป็นชื่อผู้ใช้ธรรมดา เช่น admin01 ให้เหลือเฉพาะ a-z และ 0-9
   const clean = Array.from(norm)
-    .map((c) => {
-      const code = c.charCodeAt(0);
-      return (code >= 97 && code <= 122) || (code >= 48 && code <= 57) ? c : `x${code}x`;
-    })
-    .join('');
-  return `u${clean.slice(0, 35)}@${EMAIL_DOMAIN}`;
+    .map((c) => (/[a-z0-9]/.test(c) ? c : `x${c.charCodeAt(0)}x`))
+    .join('')
+    .slice(0, 40);
+  return `u${clean}@${EMAIL_DOMAIN}`;
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
