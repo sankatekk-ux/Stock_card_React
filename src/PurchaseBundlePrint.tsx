@@ -273,7 +273,7 @@ ${sigDirector(sg, true)}
   const result = `<section class="page">${memoHead(no, dateTh, 'รายงานผลการพิจารณาและขออนุมัติสั่งซื้อสั่งจ้าง')}
 <p class="body">ขอรายงานผลการพิจารณา${project} ดังนี้</p>
 <table class="tb"><thead><tr><th>รายการพิจารณา</th><th style="width:4cm">รายชื่อผู้ยื่นข้อเสนอ</th><th style="width:2.7cm">ราคาที่เสนอ*</th><th style="width:3cm">ราคาที่ตกลงซื้อหรือจ้าง*</th></tr></thead><tbody>
-<tr><td>${t.rows.map(lineText).join('<br/>')}</td><td>${vName}</td><td class="num">${m2(t.total)}</td><td class="num">${m2(t.total)}</td></tr>
+<tr><td>${t.rows.map(lineText).join(', ')} จำนวน ${thd(1)} ครั้ง</td><td>${vName}</td><td class="num">${m2(t.total)}</td><td class="num">${m2(t.total)}</td></tr>
 <tr><td colspan="3" class="rt">รวม</td><td class="num">${m2(t.total)}</td></tr></tbody></table>
 <div class="small">* ราคาที่เสนอ และราคาที่ตกลงซื้อหรือจ้าง เป็นราคารวมภาษีมูลค่าเพิ่มและภาษีอื่น ค่าขนส่ง ค่าจดทะเบียน และค่าใช้จ่ายอื่นๆ ทั้งปวง</div>
 <p class="body">โดยเกณฑ์การพิจารณาผลการยื่นข้อเสนอครั้งนี้ จะพิจารณาตัดสินโดยใช้หลักเกณฑ์ราคา ${ORG.name}พิจารณาแล้ว เห็นสมควรจัด${act}จากผู้เสนอราคาดังกล่าว</p>

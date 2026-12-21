@@ -464,7 +464,7 @@ export default function PurchaseBundlePrintV2({ row, lines, items, vendors, staf
             </tr></thead>
             <tbody>
               <tr>
-                <td className="consider-list">{itemNames} จำนวน {th(1)} ครั้ง</td>
+                <td className="consider-list">{itemsText} จำนวน {th(1)} ครั้ง</td>
                 <td>{vendorName}</td>
                 <td className="num">{m2(total)}</td>
                 <td className="num">{m2(total)}</td>
