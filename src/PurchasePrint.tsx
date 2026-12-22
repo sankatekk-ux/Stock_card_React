@@ -133,10 +133,17 @@ p.body{text-indent:1.25cm}
 .appr{display:flex;gap:.2cm;margin-top:.4cm;break-inside:avoid}
 .appr>div{flex:1;min-width:0}.nw{white-space:nowrap}
 .tb{width:100%;border-collapse:collapse;margin:.2cm 0}
+
+.tb.tb-sm th, .tb.tb-sm td{font-size:14pt;line-height:1.1}
+.tb.tb-st th, .tb.tb-st td{font-size:12pt;line-height:1.1}
+
 .tb th,.tb td{border:1px solid #000;padding:1px 6px;vertical-align:top}
 .tb th{text-align:center;font-weight:700}
 .tb td.rt.b{font-weight:700}
-.small{font-size:12pt}
+.tb td.items{font-size:12pt!important;line-height:1.15}
+.small{font-size:9pt}
+
+
 h1.t{font-size:16pt;font-weight:700;text-align:center;margin:.1cm 0 .3cm}
 .two-sig{display:flex;gap:.5cm;margin-top:.8cm;break-inside:avoid}.two-sig>div{flex:1}
 .cond{font-size:11.5pt;margin:.05cm 0;padding-left:.7cm;text-indent:-.7cm}
@@ -204,7 +211,7 @@ ${approve(sg, ['- เพื่อโปรดพิจารณาอนุม�
 <p>๑. ${esc(subject)} ต้องไม่ต่ำกว่ารายละเอียดดังนี้</p>
 <p>เงินงบประมาณโครงการ ${money}</p>
 <p>ราคากลาง ${money}</p>
-<table class="tb"><thead><tr><th style="width:1.1cm">ที่</th><th>รายการพัสดุที่จะขอ${act}</th><th style="width:2.4cm">จำนวน (หน่วย)</th><th style="width:3cm">ราคามาตรฐานหรือราคากลางต่อหน่วย (บาท)</th><th style="width:2.8cm">วงเงินรวมราคากลาง (บาท)</th><th style="width:3cm">จำนวนเงินที่ขอ${act} ครั้งนี้ (บาท)</th></tr></thead><tbody>
+<table class="tb tb-sm"><thead><tr><th style="width:1.1cm">ที่</th><th>รายการพัสดุที่จะขอ${act}</th><th style="width:2.4cm">จำนวน (หน่วย)</th><th style="width:3cm">ราคามาตรฐานหรือราคากลางต่อหน่วย (บาท)</th><th style="width:2.8cm">วงเงินรวมราคากลาง (บาท)</th><th style="width:3cm">จำนวนเงินที่ขอ${act} ครั้งนี้ (บาท)</th></tr></thead><tbody>
 ${t.rows.map((r, i) => `<tr><td class="ctr">${thd(i + 1)}</td><td>${esc(r.name)}</td><td class="ctr">${qtyTh(r.qty)} ${esc(r.unit)}</td><td class="num">${m2(r.price)}</td><td class="num">${m2(r.amount)}</td><td class="num">${m2(r.amount)}</td></tr>`).join('')}
 ${footRows(4, 2, t, S.vat)}</tbody></table>
 <p>๒. เกณฑ์พิจารณาคัดเลือกข้อเสนอ เกณฑ์ราคา</p>
@@ -222,7 +229,7 @@ ${approve(sg, ['- เห็นควรให้ความเห็นชอ�
   const report = `<section class="page">${memoHead(no, dateTh, `รายงานขอ${subject}`)}
 <p class="body">ด้วย ${ORG.name} ${ORG.place}มีความประสงค์จะ${esc(subject)} จำนวน ${n} รายการ โดยวิธีเฉพาะเจาะจง จึงขอรายงานจัดซื้อจัดจ้างตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและบริหารพัสดุภาครัฐ พ.ศ.๒๕๖๐ ข้อ ๒๒ ซึ่งมีรายละเอียด ดังต่อไปนี้</p>
 <p class="ind2">๑. เหตุผลความจำเป็นที่ต้องซื้อ/จ้าง</p><p class="ind">${esc(S.reason)}</p>
-<p class="ind2">๒. รายละเอียดของ${act === 'จ้าง' ? 'งานจ้าง' : 'พัสดุที่ซื้อ'}</p>${listLines}
+<p class="ind2">๒. รายละเอียดของ${act === 'จ้าง' ? 'งานจ้าง' : 'พัสดุที่ซื้อ'}</p>${listInline}
 <p class="ind2">๓. ราคากลางของพัสดุที่จะซื้อ/จ้างจำนวน ${money}</p>
 <p class="ind2">๔. วงเงินที่จะ${act}</p><p class="ind">เงินนอกงบประมาณจาก${ORG.fund} จำนวน ${money}</p>
 <p class="ind2">๕. กำหนดเวลาที่ต้องการใช้พัสดุนั้น หรือให้งานนั้นแล้วเสร็จ</p><p class="ind">กำหนดเวลาการส่งมอบพัสดุ หรือให้งานแล้วเสร็จภายใน ${thd(days)} วัน นับถัดจากวันลงนามในสัญญา</p>
@@ -259,7 +266,7 @@ ${sigDirector(sg, true)}
   const result = `<section class="page">${memoHead(no, dateTh, 'รายงานผลการพิจารณาและขออนุมัติสั่งซื้อสั่งจ้าง')}
 <p class="body">ขอรายงานผลการพิจารณา${esc(subject)} จำนวน ${n} รายการ โดยวิธีเฉพาะเจาะจง ดังนี้</p>
 <table class="tb"><thead><tr><th>รายการพิจารณา</th><th style="width:4cm">รายชื่อผู้ยื่นข้อเสนอ</th><th style="width:2.7cm">ราคาที่เสนอ*</th><th style="width:3cm">ราคาที่ตกลงซื้อหรือจ้าง*</th></tr></thead><tbody>
-<tr><td>${t.rows.map((r) => `${esc(r.name)} จำนวน ${qtyTh(r.qty)} ${esc(r.unit)} ราคาต่อหน่วย ${m2(r.price)} บาท`).join('<br/>')}</td><td>${vName}</td><td class="num">${m2(t.total)}</td><td class="num">${m2(t.total)}</td></tr>
+<tr><td class="items">${listInline}</td><td>${vName}</td><td class="num">${m2(t.total)}</td><td class="num">${m2(t.total)}</td></tr>
 <tr><td colspan="3" class="rt">รวม</td><td class="num">${m2(t.total)}</td></tr></tbody></table>
 <div class="small">* ราคาที่เสนอ และราคาที่ตกลงซื้อหรือจ้าง เป็นราคารวมภาษีมูลค่าเพิ่มและภาษีอื่น ค่าขนส่ง ค่าจดทะเบียน และค่าใช้จ่ายอื่นๆ ทั้งปวง</div>
 <p class="body">โดยเกณฑ์การพิจารณาผลการยื่นข้อเสนอครั้งนี้ จะพิจารณาตัดสินโดยใช้หลักเกณฑ์ราคา ${ORG.name}พิจารณาแล้ว เห็นสมควรจัดซื้อจากผู้เสนอราคาดังกล่าว</p>
@@ -288,7 +295,7 @@ ${approve(sg, ['- เห็นควรเห็นชอบและโปร�
 <div><b>ผู้รับ${act === 'จ้าง' ? 'จ้าง' : 'ขาย'}</b> ${vName}</div><div><b>ที่อยู่</b> ${esc(vendor.address ?? '')}</div><div><b>โทรศัพท์</b> ${esc(vendor.phone ?? vendor.contact_phone ?? vendor.company_phone ?? '')}</div><div><b>เลขประจำตัวผู้เสียภาษี</b> ${esc(vendor.tax_id ?? '')}</div></div>
 <div><div><b>${orderTitle}เลขที่</b> ${esc(no)}</div><div><b>วันที่</b> ${dateTh}</div><div><b>ส่วนราชการ</b> ${ORG.name}</div><div><b>ที่อยู่</b> ${ORG.address}</div></div></div>
 <p>ตามที่ ${vName} ได้เสนอราคาไว้ต่อ ${ORG.name} ซึ่งได้รับราคาและตกลง${act} ตามรายการดังต่อไปนี้</p>
-<table class="tb"><thead><tr><th style="width:1.1cm">ลำดับ</th><th>รายการ</th><th style="width:1.8cm">จำนวน</th><th style="width:1.8cm">หน่วย</th><th style="width:2.8cm">ราคาต่อหน่วย (บาท)</th><th style="width:3cm">จำนวนเงิน (บาท)</th></tr></thead><tbody>
+<table class="tb tb-st"><thead><tr><th style="width:1.1cm">ลำดับ</th><th>รายการ</th><th style="width:1.8cm">จำนวน</th><th style="width:1.8cm">หน่วย</th><th style="width:2.8cm">ราคาต่อหน่วย (บาท)</th><th style="width:3cm">จำนวนเงิน (บาท)</th></tr></thead><tbody>
 ${t.rows.map((r, i) => `<tr><td class="ctr">${thd(i + 1)}</td><td>${esc(r.name)}</td><td class="ctr">${qtyTh(r.qty)}</td><td class="ctr">${esc(r.unit)}</td><td class="num">${m2(r.price)}</td><td class="num">${m2(r.amount)}</td></tr>`).join('')}
 ${vatBlock}</tbody></table>
 <p><b>การซื้อ/จ้าง อยู่ภายใต้เงื่อนไขต่อไปนี้</b></p>${condHtml}
