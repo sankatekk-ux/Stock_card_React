@@ -563,6 +563,137 @@ export default function ReceiptPrint({
             </div>
           </div>
         </section>
+
+    {/* ================= หน้า 3: รายงานตรวจรับพัสดุ ================= */}
+        <section className="gr-page p1 p3">
+          <div className="gr-head-p1">
+            <img className="gr-garuda" src={GARUDA_DATA_URI} alt="" />
+            <div className="gr-org-date">
+              <div>
+                {s.orgName} อ. {s.district} จ. {s.province}
+              </div>
+              <div>วันที่ {fullDateBE(receiptDate)}</div>
+            </div>
+          </div>
+
+          <div className="gr-subj">เรื่อง &nbsp;รายงานตรวจรับพัสดุ</div>
+          <div className="gr-to">เรียน &nbsp;{s.governor}</div>
+
+          <p className="gr-p ind">
+            ตามที่จังหวัด{s.province} โดย{s.orgName} ได้ตกลงซื้อ/จ้าง{s.category}จำนวน &nbsp;{itemCount} รายการ
+            ตามรายงานขอซื้อ/จ้างที่ {poNumber} &nbsp;ลงวันที่ &nbsp;{fullDateBE(orderDate)} &nbsp;ครบกำหนดส่งมอบวันที่
+            &nbsp;{fullDateBE(dueDate)}
+          </p>
+          <p className="gr-p ind2">
+            บัดนี้ผู้ขาย {vendorName} &nbsp;ได้จัดส่งมอบ{s.category} จำนวน &nbsp;&nbsp;{itemCount} รายการ
+            ตามใบส่งของเลขที่ {billNumber || '....................'} &nbsp;ลงวันที่ {shortDateBE(billDate)}{' '}
+            &nbsp;&nbsp;ดังต่อไปนี้
+          </p>
+
+          <table className="gr-tb">
+            <colgroup>
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '46%' }} />
+              <col style={{ width: '15%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '16%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>
+                  ลำดับ
+                  <br />
+                  ที่
+                </th>
+                <th>รายการ</th>
+                <th>
+                  จำนวนที่ส่งมอบ
+                  <br />
+                  (หน่วย)
+                </th>
+                <th>
+                  ราคาต่อหน่วย
+                  <br />
+                  (บาท)
+                </th>
+                <th>ราคารวม (บาท)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {docLines.length > 0 ? (
+                docLines.map((l, i) => (
+                  <tr key={i}>
+                    <td className="ctr">{i + 1}</td>
+                    <td>{l.name}</td>
+                    <td className="ctr">{l.qty}</td>
+                    <td className="ctr">{money(l.price)}</td>
+                    <td className="ctr">{money(l.amount)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="ctr">
+                    — ไม่พบรายการรับเข้า —
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+
+          <p className="gr-p" style={{ marginTop: '5mm' }}>
+            ผู้ตรวจรับพัสดุ ตาม ผู้มีนามข้างท้าย ได้ตรวจรับพัสดุ เมื่อวันที่.{fullDateBE(receiptDate)} ..
+            &nbsp;แล้วปรากฏว่าถูกต้องครบถ้วนตามสัญญา / ใบสั่งซื้อ/ใบสั่งจ้าง ทุกประการ จึงออกหนังสือสำคัญฉบับนี้ไว้
+            วันที่ &nbsp;{fullDateBE(receiptDate)} ..จึงเห็นสมควรจ่ายเงินจำนวนทั้งสิ้น {money(total)} บาท ({' '}
+            {bahtText(total)})
+          </p>
+
+          <div className="gr-mid-sig">
+            <div>ลงชื่อ.............................................. &nbsp;&nbsp;&nbsp;&nbsp;ผู้ตรวจรับพัสดุ</div>
+            <div className="nm">({s.inspector.name})</div>
+            <div>ตำแหน่ง {s.inspector.position}</div>
+          </div>
+
+          <p className="gr-p" style={{ marginTop: '4.5mm' }}>
+            ข้าพเจ้า &nbsp;{s.receiverOfficer.name} ได้รับพัสดุจำนวน {itemCount} &nbsp;รายการ
+            จากผู้ตรวจรับเรียบร้อยแล้วและได้ส่งมอบให้คลังพัสดุเพื่อไว้เบิกจ่ายให้แก่{s.orgName}เรียบร้อยแล้วในวันที่
+            {fullDateBE(receiptDate)}
+          </p>
+
+          <div className="gr-mid-sig">
+            <div>(ลงชื่อ)..........................................เจ้าหน้าที่</div>
+            <div className="nm">( {s.receiverOfficer.name} )</div>
+            <div>ตำแหน่ง {s.receiverOfficer.position}</div>
+          </div>
+
+          <div className="gr-appr">
+            <div className="gr-appr-l">
+              <div className="sm">เรียน {s.governor}</div>
+              <div className="sm ind-sm">
+                -คณะกรรมการตรวจรับได้ตรวจนับรับพัสดุและส่งมอบแก่ เจ้าหน้าที่ไว้เรียบร้อยแล้ว<br />
+                เห็นควรดำเนินการเบิกจ่ายชำระหนี้ได้<br />
+              </div>
+              <div className="gr-bot-sig">
+                <div>({s.headOfficer.name})</div>
+                <div>{s.headOfficer.position}</div>
+                <div>หัวหน้าเจ้าหน้าที่</div>
+              </div>
+            </div>
+
+            <div className="gr-appr-r">
+              <div className="sm">คำสั่ง {s.governor}</div>
+              <div className="sm" style={{ paddingLeft: '3mm' }}>
+                - เห็นชอบให้ดำเนินการได้
+              </div>
+              <div className="gr-bot-sig r">
+                <div>( {s.director.name} )</div>
+                <div className="nw">{s.director.position}ปฏิบัติราชการแทน</div>
+                <div className="nw">{s.governor}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+
       </div>
     </div>,
     document.body,
@@ -662,6 +793,21 @@ const CSS_GR = `
 .gr-p2-sigs-bot{margin-top:13mm;break-inside:avoid}
 .gr-p2-sig-box{width:86mm;line-height:1.38}
 .gr-p2-sig-box .nm{padding-left:8mm}
+
+/* Page 3 (14pt Sarabun) */
+
+.gr-page.p1.p3 { font-size: 12pt; line-height: 1.1; }
+.gr-doc .gr-page.p3 table.gr-tb th,
+.gr-doc .gr-page.p3 table.gr-tb td { font-size: 10.5pt !important; }
+.gr-page.p3 { break-before: page; page-break-before: always; }
+/* ส่วนท้ายของหน้าสำเนา: เรียน / คำสั่ง / ลายเซ็น */
+.gr-doc .gr-page.p3 .gr-appr .sm,
+.gr-doc .gr-page.p3 .gr-bot-sig { font-size: 12pt !important; line-height: 1.1; }
+
+/* ลายเซ็นตรงกลาง: ผู้ตรวจรับ / เจ้าหน้าที่ */
+.gr-doc .gr-page.p3 .gr-mid-sig { font-size: 11pt !important; }
+
+
 
 @media print{
   @page{size:A4;margin:0}

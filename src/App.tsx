@@ -53,6 +53,14 @@ const addDateDays = (value: string, days: number) => { if (!value) return ''; co
 const fiscalYearFor = (value: string) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); return String(date.getFullYear() + 543 + (date.getMonth() >= 9 ? 1 : 0)); };
 // แสดงทศนิยมอย่างน้อย 2 ตำแหน่ง และสูงสุด 3 ตำแหน่ง (เช่น 8,640.00 / 12.345)
 // แสดงเงินเป็นทศนิยม 3 ตำแหน่งเสมอ (เช่น 8,640.000 / 12.345)
+
+const receiptTypeLabel = (v: unknown) => {
+  const s = String(v ?? '').toUpperCase();
+  return s === 'HIRE' ? 'จ้าง' : s === 'RENT' ? 'เช่า' : 'ซื้อ';
+};
+const receiptTypeCode = (label: string) =>
+  label === 'จ้าง' ? 'HIRE' : label === 'เช่า' ? 'RENT' : null;
+
 const money = (value: unknown) => Number(value || 0).toLocaleString('th-TH', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const round3 = (n: number) => Math.round((Number(n || 0) + Number.EPSILON) * 1000) / 1000;
 const fixPrice = (n: number) => Number(n || 0).toFixed(3);
@@ -164,6 +172,9 @@ function App() {
         return {
     ...row,
     doc_no: row.receipt_number || row.id,
+
+    receipt_type_label: receiptTypeLabel(row.receipt_type),
+
     po_doc_no: poDocNo,
     vendor_name: vName,
     net_total: round3(netTotal),
@@ -485,6 +496,16 @@ function App() {
       if(page==='receipts') {
         const {error: receiptError} = await supabase.rpc('legacy_update_receipt_header',{p_receipt_id:String(row.id),p_receipt_date:String(values.receipt_date??''),p_remarks:(values.remarks as string|null)??null});
         if(receiptError) throw receiptError;
+
+        const newType = get('receipt_type');
+      if (newType && newType !== receiptTypeLabel(row.receipt_type)) {
+        const { error: typeError } = await supabase
+          .from('receipts')
+          .update({ receipt_type: receiptTypeCode(newType) })
+          .eq('id', String(row.id));
+        if (typeError) throw typeError;
+      }
+
         if(get('receipt_month')) {
           const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'receipts', p_record_id:String(row.id), p_month:get('receipt_month')});
           if(pmError) throw pmError;
@@ -1137,7 +1158,11 @@ function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { pag
 }
 
 function DocumentTable({ page, rows, onOpen, onPrintOrder, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrint, onIssueAction, onIssueStatusAction, onEdit, onDelete, auditLogs, onAuditNote, busy=false }: { auditLogs?:Row[]; onAuditNote?:(row:Row)=>void; page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintOrder?:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; onIssueStatusAction?:(action:'unapprove'|'cancel'|'reverse',row:Row)=>void; busy?:boolean }) {
-  const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','net_total','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','ยอดเงินรวม','สถานะ']}, receipts:{keys:['doc_no','po_doc_no','vendor_name','net_total','received_on','status'],headers:['เลขที่ใบรับเข้า','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','ยอดรวม','วันที่รับ','สถานะ']}
+  const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','net_total','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','ยอดเงินรวม','สถานะ']}, receipts:{
+  keys:['receipt_type_label','po_doc_no','vendor_name','net_total','received_on','status'],
+  headers:['ประเภทการรับ','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','ยอดรวม','วันที่รับ','สถานะ']
+}
+
 , issues:{keys:['doc_no','period_month','issued_on','department_name','requester_name','net_total','status'],headers:['เลขที่ใบเบิก','เดือน *','วันที่','หน่วยงาน','ผู้ขอเบิก','ยอดสุทธิ','สถานะ']} };
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
@@ -3137,20 +3162,58 @@ function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, issu
         : parseMeta('Order_number');
     const poLines = (receiptLines ?? []).filter((l) => String(l.receipt_id) === String(row.id));
     fields = <>
-      <label className="wide">Order_number * (แก้ไขไม่ได้)<input name="receipt_order_search" readOnly tabIndex={-1} style={{background:'#f1f5f9',cursor:'not-allowed'}} defaultValue={orderDisplay}/></label><label className="wide">Bill number *<input name="receipt_bill_number" defaultValue={receiptBillNumber} required/></label>
+      <label className="wide">Order_number * (แก้ไขไม่ได้)<input name="receipt_order_search" readOnly tabIndex={-1} style={{background:'#f1f5f9',cursor:'not-allowed'}} defaultValue={orderDisplay}/></label> <label>ประเภทการรับ *
+  <select name="receipt_type" defaultValue={receiptTypeLabel(row.receipt_type)}>
+    <option value="ซื้อ">ซื้อ</option>
+    <option value="จ้าง">จ้าง</option>
+    <option value="เช่า">เช่า</option>
+  </select>
+</label>
+<label className="wide">Bill number *<input name="receipt_bill_number" defaultValue={receiptBillNumber} required/></label>
       <label>เลขโครงการ พศ.<input name="receipt_fiscal_year" type="number" min="0" step="1" defaultValue={receiptFiscalYear}/></label>
       <label>เดือน *<input type="month" name="receipt_month" required defaultValue={receiptMonth} min={receiptBounds.min} max={receiptBounds.max} title="เดือนที่นับในรายงานประจำเดือน เปลี่ยนจากวันที่ได้ แต่ต้องอยู่ในปีงบประมาณเดียวกัน"/></label>
 
       <label>คลัง<select name="warehouse_id" disabled style={{background:'#f1f5f9'}} defaultValue={String(row.warehouse_id??'')}>
 <option value="" disabled>เลือกคลัง</option>{warehouses.map((x)=><option key={x.id} value={x.id}>{x.code?`${x.code} · `:''}{x.name}</option>)}</select></label><label>วันที่ตรวจรับ<input type="date" name="doc_date" defaultValue={docDate} required/></label>
       <div className="wide purchase-lines-heading"><strong>รายการสินค้า</strong><span>รายการซื้อจากใบสั่งซื้อที่เลือกไว้ข้างต้น</span></div>
-      <table className="data-table" style={{width:'100%',marginBottom:12}}>
-        <thead><tr><th>#</th><th>รายการพัสดุ</th><th>เลข Lot</th><th>วันหมดอายุ</th><th>จำนวน</th></tr></thead>
-        <tbody>{poLines.map((line, i) => {
-          const item = items.find((x) => String(x.id) === String(line.item_id));
-          return <tr key={line.id ?? i}><td>{i+1}</td><td>{item?.name ?? line.item_id}</td><td>{line.lot_no??'—'}</td><td>{line.expires_on?dateText(String(line.expires_on)):'—'}</td><td>{line.quantity??0}</td></tr>;
-        })}{poLines.length === 0 && <tr><td colSpan={5} className="empty-row">ไม่พบรายการสินค้า</td></tr>}</tbody>
-      </table>
+
+     <div className="wide" style={{ gridColumn: '1 / -1', overflowX: 'auto' }}>
+<table className="data-table" style={{width:'100%',minWidth:620,tableLayout:'fixed'}}>
+  <colgroup>
+    <col style={{width:50}}/>
+    <col/>
+    <col style={{width:130}}/>
+    <col style={{width:130}}/>
+    <col style={{width:90}}/>
+  </colgroup>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>รายการพัสดุ</th>
+      <th>เลข Lot</th>
+      <th>วันหมดอายุ</th>
+      <th style={{textAlign:'right'}}>จำนวน</th>
+    </tr>
+  </thead>
+  <tbody>
+    {poLines.map((line, i) => {
+      const item = items.find((x) => String(x.id) === String(line.item_id));
+      return (
+        <tr key={line.id ?? i}>
+          <td>{i + 1}</td>
+          <td style={{whiteSpace:'normal',wordBreak:'break-word',lineHeight:1.5}}>{item?.name ?? line.item_id}</td>
+          <td style={{whiteSpace:'normal',wordBreak:'break-all'}}>{line.lot_no ?? '—'}</td>
+          <td style={{whiteSpace:'nowrap'}}>{line.expires_on ? dateText(String(line.expires_on)) : '—'}</td>
+          <td style={{textAlign:'right'}}>{line.quantity ?? 0}</td>
+        </tr>
+      );
+    })}
+    {poLines.length === 0 && <tr><td colSpan={5} style={{textAlign:'center'}}>ไม่พบรายการสินค้า</td></tr>}
+  </tbody>
+</table>
+    </div>
+
+
       <label className="wide">หมายเหตุ<textarea name="remarks" rows={3} defaultValue={remarks.split('\n').filter((l)=>!/^(Order_number|Bill number|เลขโครงการ พศ\.|เลขที่|เดือน)\s*:/.test(l.trim())).join('\n').trim()}/></label>
       <p className="small-note wide">แก้ไขได้เฉพาะ Bill number, เลขโครงการ พศ., เดือน, วันที่ตรวจรับ และหมายเหตุ · Order_number, คลัง และรายการสินค้าแก้ไขไม่ได้ (ลงรายการคลังแล้ว) · การเปลี่ยนวันที่จะปรับวันที่ใน Stock Card ด้วย</p>
     </>;
