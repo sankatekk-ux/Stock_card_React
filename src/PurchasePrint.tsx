@@ -194,7 +194,7 @@ function buildPages(c: Ctx): Record<DocKey, string> {
   const n = thd(t.rows.length);
   const money = `${m2(t.total)} บาท (${bahtText(t.total)})`;
   const listInline = t.rows.map((r) => `${esc(r.name)} จำนวน ${qtyTh(r.qty)} ${esc(r.unit)} ราคาต่อหน่วย ${m2(r.price)} บาท`).join(', ');
-  const listLines = t.rows.map((r) => `<div class="ind3">- ${esc(r.name)} จำนวน ${qtyTh(r.qty)} ${esc(r.unit)} ราคาต่อหน่วย ${m2(r.price)} บาท</div>`).join('');
+  /*const listLines = t.rows.map((r) => `<div class="ind3">- ${esc(r.name)} จำนวน ${qtyTh(r.qty)} ${esc(r.unit)} ราคาต่อหน่วย ${m2(r.price)} บาท</div>`).join('');*/
   const vName = esc(vendor.name ?? '..................');
   const inspectorLine = `${esc(sg.inspector.name)} ตำแหน่ง ${esc(sg.inspector.pos)}`;
 
