@@ -382,13 +382,43 @@ function App() {
       else if (modal === 'vendors') ({ error } = await supabase.rpc('legacy_create_vendor', { p_name: get('name'), p_tax_id: get('tax_id') || null, p_contact_name: get('contact_name') || null, p_phone: get('phone') || null, p_address: get('address') || null }));
       else if (modal === 'departments') ({ error } = await supabase.rpc('legacy_create_department', { p_code: get('code'), p_name: get('name'), p_contact_name: get('contact_name') || null, p_phone: get('phone') || null }));
       else if (modal === 'staff') ({ error } = await supabase.rpc('legacy_create_staff', { p_full_name: get('full_name'), p_position: get('job_title') || null, p_duty: get('duty') || null }));
-      else if (modal === 'orders') { const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n'); ({ error } = await supabase.rpc('legacy_create_purchase_order', { p_vendor_id: get('vendor_id'), p_ordered_on: get('doc_date'), p_note: [get('note'), metadata].filter(Boolean).join('\n\n'), p_lines: lines })); }
+      
+      else if (modal === 'orders') {
+        // ===== ตรวจรายการพัสดุซ้ำ =====
+        const seen = new Set<string>();
+        const dupIds = new Set<string>();
+        lines.forEach((l) => {
+          const id = String(l.item_id);
+          if (seen.has(id)) dupIds.add(id);
+          seen.add(id);
+        });
+        if (dupIds.size > 0) {
+          const dupNames = items
+            .filter((x) => dupIds.has(String(x.id)))
+            .map((x) => `${x.code} · ${x.name}`)
+            .join('\n');
+          alert(`มีรายการพัสดุซ้ำกันในใบสั่งซื้อ กรุณารวมไว้ในแถวเดียว หรือแยกรหัสพัสดุ:\n${dupNames}`);
+          return;
+        }
+        // ===== จบส่วนตรวจซ้ำ =====
+
+        const metadata = [`Year ที่ระบุ: ${get('fiscal_year_preview')}`, `Purchase number ที่ระบุ: ${get('purchase_number_preview')}`, `รหัสโครงการ: ${get('project_code') || '—'}`, `ระยะเวลาส่งมอบ: ${get('delivery_days')} วัน`, `กำหนดส่งมอบ: ${get('expected_delivery_date')}`].join('\n');
+        ({ error } = await supabase.rpc('legacy_create_purchase_order', { p_vendor_id: get('vendor_id'), p_ordered_on: get('doc_date'), p_note: [get('note'), metadata].filter(Boolean).join('\n\n'), p_lines: lines }));
+      }
+
       else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const selectedPo = (data.app_purchase_orders ?? []).find((o) => String(o.id) === get('purchase_order_id')); const receiptOrderLabel = selectedPo ? String(selectedPo.doc_no ?? selectedPo.purchase_number ?? selectedPo.order_number ?? '') : get('receipt_order_search'); const receiptMetadata = [`Order_number: ${receiptOrderLabel}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month'));
         const receiptType = get('receipt_type');
         if (!error && newDocId && receiptType && receiptType !== 'ซื้อ') {
-          const saved = await supabase.from('receipts').update({ receipt_type: receiptType === 'จ้าง' ? 'HIRE' : 'RENT' }).eq('id', String(newDocId)).select('id');
-          if (saved.error || !saved.data?.length) window.alert(`บันทึกใบรับเข้าแล้ว (ห้ามบันทึกซ้ำ) แต่บันทึกประเภท "${receiptType}" ไม่สำเร็จ: ${saved.error?.message ?? 'ไม่มีสิทธิ์แก้ไขข้อมูล'}`);
-        } }
+          const { error: typeErr } = await supabase.rpc('legacy_set_receipt_type', {
+            p_receipt_id: String(newDocId),
+            p_receipt_type: receiptTypeCode(receiptType), // 'HIRE' หรือ 'RENT'
+          });
+          if (typeErr) {
+            window.alert(`บันทึกใบรับเข้าแล้ว (ห้ามบันทึกซ้ำ) แต่บันทึกประเภท "${receiptType}" ไม่สำเร็จ: ${typeErr.message}`);
+          }
+        }
+      }
+
       
       else if (modal === 'issues') {
         const issueLines = Array.from({ length: lineCount }, (_, index) => ({
@@ -498,13 +528,15 @@ function App() {
         if(receiptError) throw receiptError;
 
         const newType = get('receipt_type');
-      if (newType && newType !== receiptTypeLabel(row.receipt_type)) {
-        const { error: typeError } = await supabase
-          .from('receipts')
-          .update({ receipt_type: receiptTypeCode(newType) })
-          .eq('id', String(row.id));
-        if (typeError) throw typeError;
-      }
+        if (newType && newType !== receiptTypeLabel(row.receipt_type)) {
+          const { error: typeError } = await supabase.rpc('legacy_set_receipt_type', {
+            p_receipt_id: String(row.id),
+            p_receipt_type: receiptTypeCode(newType),
+          });
+          if (typeError) throw typeError;
+        }
+
+
 
         if(get('receipt_month')) {
           const {error: pmError} = await supabase.rpc('legacy_set_period_month', {p_entity:'receipts', p_record_id:String(row.id), p_month:get('receipt_month')});
@@ -537,14 +569,35 @@ function App() {
         if (repIssueErr) throw repIssueErr;
       }
 
-      if(page === 'orders') {
+      if (page === 'orders') {
         const lineCount = Math.max(1, Number(get('line_count') || 1));
-        const newLines = Array.from({length: lineCount}, (_, index) => ({
+        const newLines = Array.from({ length: lineCount }, (_, index) => ({
           item_id: get(`item_id_${index}`),
           quantity: Number(get(`quantity_${index}`) || 0),
           unit_price: round3(Number(get(`unit_price_${index}`) || 0))
         })).filter((line) => line.item_id);
+
+        // ===== ตรวจรายการพัสดุซ้ำ =====
+        const seen = new Set<string>();
+        const dupIds = new Set<string>();
+        newLines.forEach((l) => {
+          const id = String(l.item_id);
+          if (seen.has(id)) dupIds.add(id);
+          seen.add(id);
+        });
+        if (dupIds.size > 0) {
+          const dupNames = items
+            .filter((x) => dupIds.has(String(x.id)))
+            .map((x) => `${x.code} · ${x.name}`)
+            .join('\n');
+          alert(`มีรายการพัสดุซ้ำกันในใบสั่งซื้อ กรุณารวมไว้ในแถวเดียว หรือแยกรหัสพัสดุ:\n${dupNames}`);
+          return;
+        }
+        // ===== จบส่วนตรวจซ้ำ =====
+
         const orderTotal = round3(newLines.reduce((sum, line) => sum + round3(line.quantity * line.unit_price), 0));
+
+
         const {error: delError} = await supabase.from('purchase_order_lines').delete().eq('purchase_order_id', String(row.id));
         if(delError) throw delError;
         const sampleLine = (data.app_purchase_order_lines ?? [])[0] ?? {};
@@ -2610,6 +2663,13 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
   const [issueNumber,setIssueNumber]=useState('');
   const [issueUnitMap,setIssueUnitMap]=useState<Record<number,string>>({});
   const [issueItemMap,setIssueItemMap]=useState<Record<number,string>>({});
+    const [orderRows, setOrderRows] = useState<{ uid: number; item_id: string; qty: string; price: string }[]>([
+    { uid: 1, item_id: '', qty: '1', price: '0' },
+  ]);
+  const computedOrderTotal = round3(
+    orderRows.reduce((sum, r) => sum + round3(Number(r.qty || 0) * Number(r.price || 0)), 0)
+  );
+
 
   const [orderLineTotals,setOrderLineTotals]=useState<number[]>([0]);
   const getNextOrderNumber = (year:string) => Math.max(0, ...orders.filter((row)=>String(row.fiscal_year)===year).map((row)=>Number(row.order_number)||0)) + 1;
@@ -2702,6 +2762,92 @@ const issueLineFields=Array.from({length:lineCount},(_,index)=>{
 });
 
   const modalTitle:Record<NonNullable<ModalKind>,string>={supplies:'เพิ่มรายการพัสดุ/น้ำยา',vendors:'เพิ่มบริษัทผู้ขาย',departments:'เพิ่มหน่วยงาน',staff:'เพิ่มเจ้าหน้าที่',orders:'สร้างใบสั่งซื้อ',receipts:'บันทึกรับเข้าคลัง',issues:'สร้างใบเบิก (ร่าง)',opening:'บันทึกยอดยกมา'};
+    const orderLineFields = orderRows.map((r, index) => {
+    const usedInOtherRows = new Set(
+      orderRows.filter((o) => o.uid !== r.uid && o.item_id).map((o) => String(o.item_id))
+    );
+    const rowOptions = items
+      .filter((x) => x.active !== false)
+      .filter((x) => !usedInOtherRows.has(String(x.id)))
+      .map((x) => ({ value: String(x.id), label: `${x.code} · ${x.name} (${x.unit})` }));
+    const rowTotal = round3(Number(r.qty || 0) * Number(r.price || 0));
+
+    return (
+      <div className="wide purchase-order-line" key={r.uid}>
+        <div className="order-line-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong>รายการที่ {index + 1}</strong>
+          {orderRows.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setOrderRows((prev) => prev.filter((x) => x.uid !== r.uid))}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: '1px solid #fecaca',
+                background: '#fef2f2',
+                color: '#dc2626',
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <Trash2 size={14} /> ลบรายการ
+            </button>
+          )}
+        </div>
+        <div className="order-line-fields">
+          <label>
+            รายการพัสดุ
+            <SearchableSelect
+              name={`item_id_${index}`}
+              defaultSelected={r.item_id}
+              options={rowOptions}
+              placeholder="พิมพ์รหัสหรือชื่อพัสดุ"
+              onChange={(val) => {
+                const v = String(val ?? '');
+                if (v && usedInOtherRows.has(v)) {
+                  alert('พัสดุนี้ถูกเลือกไว้ในแถวอื่นแล้ว กรุณาเลือกรายการอื่น');
+                  return;
+                }
+                setOrderRows((prev) => prev.map((x) => (x.uid === r.uid ? { ...x, item_id: v } : x)));
+              }}
+            />
+          </label>
+          <label>
+            จำนวน (Pack)
+            <input
+              type="number"
+              name={`quantity_${index}`}
+              required
+              min="1"
+              step="1"
+              value={r.qty}
+              onChange={(e) => setOrderRows((prev) => prev.map((x) => (x.uid === r.uid ? { ...x, qty: e.target.value } : x)))}
+            />
+          </label>
+          <label>
+            ราคา / Pack (บาท)
+            <input
+              type="number"
+              name={`unit_price_${index}`}
+              required
+              min="0"
+              step="0.001"
+              value={r.price}
+              onChange={(e) => setOrderRows((prev) => prev.map((x) => (x.uid === r.uid ? { ...x, price: e.target.value } : x)))}
+            />
+          </label>
+        </div>
+        <div className="order-line-total">
+          รวมรายการ <strong>{money(rowTotal)}</strong>
+        </div>
+      </div>
+    );
+  });
+
   const lineFields=Array.from({length:lineCount},(_,index)=><div className={`wide ${kind==='orders'?'purchase-order-line':''}`} key={index}><div className="order-line-heading"><strong>รายการที่ {index+1}</strong>{kind==='orders'&&lineCount>1&&index===lineCount-1&&<button type="button" className="order-line-remove" onClick={()=>{setLineCount((count)=>Math.max(1,count-1));setOrderLineTotals((totals)=>{const next=totals.slice(0,-1);setOrderTotal(next.reduce((sum,value)=>sum+value,0));return next;});}}>ลบ</button>}</div><div className={kind==='orders'?'order-line-fields':'entry-line-fields'}><label>รายการพัสดุ<SearchableSelect name={`item_id_${index}`} options={items.filter((x)=>x.active!==false).map((x)=>({value:String(x.id),label:`${x.code} · ${x.name} (${x.unit})`}))} placeholder="พิมพ์รหัสหรือชื่อพัสดุ"/></label>{kind==='orders'?<><label>จำนวน (Pack)<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label><label>ราคา / Pack (บาท)<input type="number" name={`unit_price_${index}`} required min="0" step="0.001" defaultValue="0"/></label></>:<><label>จำนวน<input type="number" name={`quantity_${index}`} required min="1" step="1"/></label>{kind==='receipts'&&<><label>ราคาต่อหน่วย (บาท)<input type="number" name={`unit_price_${index}`} min="0" step="0.001" defaultValue="0"/></label><label>เลขที่ Lot<input name={`lot_no_${index}`}/></label><label>วันหมดอายุ<input type="date" name={`expires_on_${index}`}/></label></>}</>}</div>{kind==='orders'&&<div className="order-line-total">รวมรายการ <strong>{money(orderLineTotals[index]??0)}</strong></div>}</div>);
 
   const receiptLineFields = poLines.length > 0 ? poLines.map((pl, index) => {
@@ -2743,7 +2889,8 @@ const issueLineFields=Array.from({length:lineCount},(_,index)=>{
 
 
   const warehouseSelect=<label>คลัง<select name="warehouse_id" required defaultValue=""><option value="" disabled>เลือกคลัง</option>{warehouses.map((x)=><option key={x.id} value={x.id}>{x.code?`${x.code} · `:''}{x.name}</option>)}</select></label>;
-  return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className={`modal draft-modal ${kind==='orders'?'purchase-order-modal':''}`} style={{maxWidth:1050,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-top"><div className="modal-title-icon"><FileText size={18}/></div><button className="icon-button" onClick={onClose} aria-label="ปิด"><X size={18}/></button></div><h2>{modalTitle[kind]}</h2><p className="modal-intro">ข้อมูลจะบันทึกลงตารางเดิมใน Supabase ภายใต้บัญชีที่เข้าสู่ระบบ</p><form onSubmit={onSubmit} onInput={recalculateOrderTotal}><input type="hidden" name="line_count" value={lineCount}/><div className={`form-grid ${kind==='orders'?'purchase-order-form-grid':''} ${kind==='supplies'?'supplies-form-grid':''}`}>
+  return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className={`modal draft-modal ${kind==='orders'?'purchase-order-modal':''}`} style={{maxWidth:1050,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-top"><div className="modal-title-icon"><FileText size={18}/></div><button className="icon-button" onClick={onClose} aria-label="ปิด"><X size={18}/></button></div><h2>{modalTitle[kind]}</h2><p className="modal-intro">ข้อมูลจะบันทึกลงตารางเดิมใน Supabase ภายใต้บัญชีที่เข้าสู่ระบบ</p><form onSubmit={onSubmit} onInput={recalculateOrderTotal}><input type="hidden" name="line_count" value={kind === 'orders' ? orderRows.length : lineCount}/>
+<div className={`form-grid ${kind==='orders'?'purchase-order-form-grid':''} ${kind==='supplies'?'supplies-form-grid':''}`}>
     {kind==='supplies'&&<>
       <div>
         <label>รหัสพัสดุ / น้ำยา *</label>
@@ -2833,7 +2980,7 @@ const issueLineFields=Array.from({length:lineCount},(_,index)=>{
     {kind==='vendors'&&<><label className="wide">ชื่อบริษัท<input name="name" required/></label><label>เลขผู้เสียภาษี (schema เดิมเก็บเป็นตัวเลข)<input name="tax_id" inputMode="numeric" pattern="[0-9]*"/></label><p className="small-note wide">ตารางเดิมเก็บเลขผู้เสียภาษีเป็น bigint จึงรักษาเลข 0 นำหน้าไม่ได้ หากเลขเริ่มด้วย 0 ให้เว้นช่องนี้ไว้</p><label>ผู้ติดต่อ<input name="contact_name"/></label><label>โทรศัพท์<input name="phone"/></label><label className="wide">ที่อยู่<textarea name="address" rows={2}/></label></>}
     {kind==='departments'&&<><label>รหัสหน่วยงาน<input name="code" value={generatedCode} readOnly required placeholder={codeLoading?'กำลังสร้างรหัส…':'สร้างรหัสไม่ได้'}/></label><label>ชื่อหน่วยงาน<input name="name" required/></label><label>ผู้ประสานงาน<input name="contact_name"/></label><label>โทรศัพท์<input name="phone"/></label></>}
     {kind==='staff'&&<><label>ชื่อ-นามสกุล<input name="full_name" required/></label><label>ตำแหน่ง<input name="job_title"/></label><label className="wide">หน้าที่<input name="duty"/></label></>}
-    {kind==='orders'&&<><label>Year *<input name="fiscal_year_preview" value={fiscalYear} required inputMode="numeric" onChange={(event)=>{const value=event.target.value;setFiscalYear(value);setPurchaseNumber(`${getNextOrderNumber(value)}/${value}`);}}/></label><label>Order_number<input name="order_number_preview" value={nextOrderNumber} readOnly/></label><label>เลขที่ใบสั่งซื้อ *<input name="purchase_number_preview" value={purchaseNumber} required onChange={(event)=>setPurchaseNumber(event.target.value)}/></label><label>OrderDate *<input type="date" name="doc_date" required value={orderDate} onChange={(event)=>{const value=event.target.value;setOrderDate(value);const year=fiscalYearFor(value);setFiscalYear(year);setPurchaseNumber(`${getNextOrderNumber(year)}/${year}`);setExpectedDeliveryDate(addDateDays(value,deliveryDays));}}/></label><label>รหัสโครงการ<input name="project_code" placeholder="กรอกรหัสโครงการ (ถ้ามี)"/></label><label>ระยะเวลาส่งมอบ (วัน) *<input type="number" name="delivery_days" min="0" step="1" required value={deliveryDays} onChange={(event)=>{const value=Number(event.target.value);setDeliveryDays(value);setExpectedDeliveryDate(addDateDays(orderDate,value));}}/></label><label>กำหนดวันส่งมอบ<input type="date" name="expected_delivery_date" required value={expectedDeliveryDate} onChange={(event)=>setExpectedDeliveryDate(event.target.value)}/></label><label className="wide">บริษัทผู้ขาย *<SearchableSelect name="vendor_id" options={vendors.map((x)=>({value:String(x.id),label:x.name}))} placeholder="พิมพ์ชื่อบริษัทผู้ขาย"/></label><div className="wide purchase-lines-heading"><strong>รายการสินค้า *</strong><span>ระบุจำนวนและราคาเป็น Pack</span></div>{lineFields}<div className="wide purchase-order-total">ยอดรวมใบสั่งซื้อ <strong>{money(orderTotal)} บาท</strong></div><label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label><p className="small-note wide">Year และ Purchase number ที่กรอกจะเก็บในหมายเหตุ ส่วนเลขทางการยังสร้างจากฐานข้อมูลเพื่อป้องกันเลขซ้ำ · รหัสโครงการและข้อมูลส่งมอบก็เก็บในหมายเหตุเช่นกัน</p></>}
+    {kind==='orders'&&<><label>Year *<input name="fiscal_year_preview" value={fiscalYear} required inputMode="numeric" onChange={(event)=>{const value=event.target.value;setFiscalYear(value);setPurchaseNumber(`${getNextOrderNumber(value)}/${value}`);}}/></label><label>Order_number<input name="order_number_preview" value={nextOrderNumber} readOnly/></label><label>เลขที่ใบสั่งซื้อ *<input name="purchase_number_preview" value={purchaseNumber} required onChange={(event)=>setPurchaseNumber(event.target.value)}/></label><label>OrderDate *<input type="date" name="doc_date" required value={orderDate} onChange={(event)=>{const value=event.target.value;setOrderDate(value);const year=fiscalYearFor(value);setFiscalYear(year);setPurchaseNumber(`${getNextOrderNumber(year)}/${year}`);setExpectedDeliveryDate(addDateDays(value,deliveryDays));}}/></label><label>รหัสโครงการ<input name="project_code" placeholder="กรอกรหัสโครงการ (ถ้ามี)"/></label><label>ระยะเวลาส่งมอบ (วัน) *<input type="number" name="delivery_days" min="0" step="1" required value={deliveryDays} onChange={(event)=>{const value=Number(event.target.value);setDeliveryDays(value);setExpectedDeliveryDate(addDateDays(orderDate,value));}}/></label><label>กำหนดวันส่งมอบ<input type="date" name="expected_delivery_date" required value={expectedDeliveryDate} onChange={(event)=>setExpectedDeliveryDate(event.target.value)}/></label><label className="wide">บริษัทผู้ขาย *<SearchableSelect name="vendor_id" options={vendors.map((x)=>({value:String(x.id),label:x.name}))} placeholder="พิมพ์ชื่อบริษัทผู้ขาย"/></label><div className="wide purchase-lines-heading"><strong>รายการสินค้า *</strong><span>ระบุจำนวนและราคาเป็น Pack</span></div>{orderLineFields}<div className="wide purchase-order-total">ยอดรวมใบสั่งซื้อ <strong>{money(computedOrderTotal)}:บาท</strong></div><label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label><p className="small-note wide">Year และ Purchase number ที่กรอกจะเก็บในหมายเหตุ ส่วนเลขทางการยังสร้างจากฐานข้อมูลเพื่อป้องกันเลขซ้ำ · รหัสโครงการและข้อมูลส่งมอบก็เก็บในหมายเหตุเช่นกัน</p></>}
     {kind==='receipts'&&<><label className="wide">Order_number *<select name="purchase_order_id" required defaultValue="" onChange={(event)=>{const pid=event.target.value;setPoLines(pid?(purchaseOrderLines??[]).filter((l)=>String(l.purchase_order_id)===pid):[]);setLineCount(pid?Math.max(1,(purchaseOrderLines??[]).filter((l)=>String(l.purchase_order_id)===pid).length):1);}}><option value="">— เลือกใบสั่งซื้อ —</option>{orders.filter((x)=>x.status!=='POSTED'&&x.status!=='CANCELLED').map((x)=><option key={x.id} value={x.id}>{x.purchase_number ?? x.order_number ?? x.id} · {x.vendor_name}</option>)}</select></label><label className="wide">Bill number *<input name="receipt_bill_number" placeholder="เลขที่บิล" required/></label><label>ปีงบประมาณ พศ.<input name="receipt_fiscal_year" type="number" min="0" step="1" defaultValue="2570"/></label><label className="wide">ประเภทการรับ<select name="receipt_type" defaultValue="ซื้อ"><option value="ซื้อ">ซื้อ</option><option value="จ้าง">จ้าง</option><option value="เช่า">เช่า</option></select></label>{warehouseSelect}<label>วันที่ตรวจรับ<input type="date" name="doc_date" required value={receiptDate} onChange={(e)=>{const d=e.target.value;setReceiptDate(d);if(!d)return;const b=fyMonthBounds(Number(fiscalYearFor(d)));if(!receiptMonthTouched||(b.min&&receiptMonth<b.min)||(b.max&&receiptMonth>b.max))setReceiptMonth(d.slice(0,7));}}/></label><label>เดือน *<input name="receipt_month" type="month" required value={receiptMonth} min={receiptBounds.min} max={receiptBounds.max} title="เดือนที่นับในรายงานประจำเดือน เปลี่ยนจากวันที่ได้ แต่ต้องอยู่ในปีงบประมาณเดียวกัน" onChange={(e)=>{setReceiptMonth(e.target.value);setReceiptMonthTouched(true);}}/></label><div className="wide purchase-lines-heading" style={{marginTop:10}}><strong>รายการสินค้าตรวจรับ *</strong><span>ระบบดึงรายการจากใบสั่งซื้อที่เลือกโดยอัตโนมัติ</span></div><div className="wide table-wrap" style={{border:'1px solid #e2e8e4',borderRadius:8,overflow:'hidden',marginBottom:12}}><table className="data-table" style={{width:'100%',margin:0}}><thead><tr><th style={{textAlign:'center',width:'40px'}}>#</th><th>รายการสินค้า</th><th style={{textAlign:'center',width:'130px'}}>จำนวนซื้อ (Pack)</th><th style={{textAlign:'center',width:'140px'}}>จำนวนรับ (Pack)</th><th style={{width:'140px'}}>Lot</th><th style={{width:'160px'}}>วันหมดอายุ</th></tr></thead><tbody>{receiptLineFields}</tbody></table></div><label className="wide">หมายเหตุ<textarea name="note" rows={2} placeholder="ระบุหมายเหตุเพิ่มเติม (ถ้ามี)"/></label></>}
  
     {kind==='issues'&&<>
@@ -2864,7 +3011,8 @@ const issueLineFields=Array.from({length:lineCount},(_,index)=>{
   <div className="wide issue-summary">ระบบจะสร้างใบเบิกและ Stock Card ตามรายการที่ระบุ • จำนวนรายการ {lineCount} รายการ</div>
 </>}
     {kind==='opening'&&<><label>วันที่ยอดยกมา<input type="date" name="doc_date" required defaultValue={today()}/></label>{warehouseSelect}<label>ต้นทุนต่อหน่วย (บาท)<input type="number" name="unit_cost" min="0" step="0.001" defaultValue="0"/></label>{lineFields}<label className="wide">หมายเหตุ<textarea name="note" rows={2}/></label></>}
-    </div>{kind==='departments'&&<p className="small-note">{codeLoading?'กำลังจองรหัสอัตโนมัติ…':codeError||`ระบบสร้างรหัส DEPT ให้อัตโนมัติ`}</p>}{['orders','issues'].includes(kind)&&<button type="button" className="action-btn" style={{marginTop:10}} onClick={()=>{setLineCount((count)=>count+1);if(kind==='orders')setOrderLineTotals((totals)=>[...totals,0]);}}><Plus size={14}/>{kind==='orders'?'เพิ่มรายการสินค้า':'เพิ่มรายการอีกบรรทัด'}</button>}{kind==='issues'&&<p className="small-note">ใบเบิกจะเริ่มเป็น DRAFT ไม่ตัดยอดคงคลัง การตัดยอดทำเมื่ออนุมัติและกด “จ่ายของ” เท่านั้น</p>}{(kind==='receipts'||kind==='opening')&&<p className="small-note">ระบบจะบันทึกเอกสาร รายการ และ stock movement ในธุรกรรมเดียวกัน</p>}<div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>ยกเลิก</button><button className="button button-primary" disabled={busy||codeLoading||((kind==='supplies'||kind==='departments')&&(!generatedCode||Boolean(codeError)))} type="submit">{busy?'กำลังบันทึก…':'บันทึก'}</button></div></form></section></div>;
+    </div>{kind==='departments'&&<p className="small-note">{codeLoading?'กำลังจองรหัสอัตโนมัติ…':codeError||`ระบบสร้างรหัส DEPT ให้อัตโนมัติ`}</p>}{['orders','issues'].includes(kind)&&<button type="button" className="action-btn" style={{marginTop:10}} onClick={()=>{if(kind==='orders'){setOrderRows((prev)=>[...prev,{uid:Date.now()+Math.random(),item_id:'',qty:'1',price:'0'}]);}else{setLineCount((count)=>count+1);}}}
+><Plus size={14}/>{kind==='orders'?'เพิ่มรายการสินค้า':'เพิ่มรายการอีกบรรทัด'}</button>}{kind==='issues'&&<p className="small-note">ใบเบิกจะเริ่มเป็น DRAFT ไม่ตัดยอดคงคลัง การตัดยอดทำเมื่ออนุมัติและกด “จ่ายของ” เท่านั้น</p>}{(kind==='receipts'||kind==='opening')&&<p className="small-note">ระบบจะบันทึกเอกสาร รายการ และ stock movement ในธุรกรรมเดียวกัน</p>}<div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>ยกเลิก</button><button className="button button-primary" disabled={busy||codeLoading||((kind==='supplies'||kind==='departments')&&(!generatedCode||Boolean(codeError)))} type="submit">{busy?'กำลังบันทึก…':'บันทึก'}</button></div></form></section></div>;
 }
 function EditRecordModal({ record, items, purchaseOrderLines, receiptLines, issueLines = [], groups, vendors, departments, staff, warehouses, uoms, onClose, onSubmit, busy }: { record:{page:Page;row:Row}; items:Row[]; purchaseOrderLines:Row[]; receiptLines:Row[]; issueLines?:Row[]; groups:Row[]; vendors:Row[]; departments:Row[]; staff:Row[]; warehouses:Row[]; uoms:Row[]; onClose:()=>void; onSubmit:(event:FormEvent<HTMLFormElement>)=>void; busy:boolean }) {
   const {page,row}=record;
