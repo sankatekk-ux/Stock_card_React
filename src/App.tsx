@@ -13,6 +13,7 @@ import RentalReceiptPrint from './RentalReceiptPrint';
 
 import { printPurchaseOrderSlip } from './PurchaseOrderSlip';
 import { AUDIT_LABEL, AuditHistoryPanel, AuditNote, ReasonDialog, latestAuditNote, logRecordAudit, recordLabel } from './AuditLog';
+import type { AppData, Page, ModalKind, DbItem, DbVendor, DbDepartment, DbStaff, DbWarehouse, DbPurchaseOrder, DbReceipt, DbIssue, DbInventoryBalance, DbStockMovement, DbRecordAuditLog, AppItem, AppPurchaseOrder, AppReceipt, AppIssue, AppStockMovement } from './types';
 
 
 
@@ -27,8 +28,7 @@ const periodKey = (doc: Record<string, unknown> | undefined, fallbackDate: unkno
 const fyMonthBounds = (fy: number) => fy > 0 ? { min: `${fy - 544}-10`, max: `${fy - 543}-09` } : { min: undefined, max: undefined };
 
 type Row = Record<string, any>;
-type Page = 'overview' | 'supplies' | 'vendors' | 'departments' | 'staff' | 'orders' | 'receipts' | 'issues' | 'stock' | 'stockcard' | 'monthly' | 'purchase-report' | 'issue-report' | 'users';
-type ModalKind = 'supplies' | 'vendors' | 'departments' | 'staff' | 'orders' | 'receipts' | 'issues' | 'opening' | null;
+
 const nav: { key: Page; label: string; group: string; icon: typeof Package }[] = [
   { key: 'overview', label: 'ภาพรวม', group: 'ระบบ', icon: LayoutDashboard },
   { key: 'users', label: 'จัดการผู้ใช้/สิทธิ', group: 'ระบบ', icon: ShieldCheck },
@@ -78,15 +78,15 @@ function App() {
   const auth = useContext(AuthContext);
   const [page, setPage] = useState<Page>('overview');
   const [modal, setModal] = useState<ModalKind>(null);
-  const [editingRecord,setEditingRecord]=useState<{page:Page;row:Row}|null>(null);
+  const [editingRecord,setEditingRecord]=useState<EditingRecord | null>(null);
   const [query, setQuery] = useState('');
   const [publicStock, setPublicStock] = useState<Row[]>([]);
-  const [data, setData] = useState<Record<string, Row[]>>({});
+  const [data, setData] = useState<AppData>({} as AppData);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('กำลังตรวจสอบการเชื่อมต่อ…');
   const [schemaReady, setSchemaReady] = useState(false);
-  const [printDoc, setPrintDoc] = useState<{ kind: 'po' | 'issue' | 'receipt'; row: Row } | null>(null);
+  const [printDoc, setPrintDoc] = useState<PrintDoc | null>(null);
   const [purchasePrint, setPurchasePrint] = useState<Row | null>(null);
    const isAdmin = Boolean(auth?.isAdmin);
   const canAccess = useCallback((p: Page) =>
