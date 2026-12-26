@@ -4,23 +4,35 @@ import { Printer, X, RotateCcw } from 'lucide-react';
 type Row = Record<string, any>;
 type Person = { name: string; position: string };
 
+type MachineKey = 'chem' | 'cbc' | 'immuno';
+type Contract = {
+  machineName: string; contractNo: string; contractDate: string; contractItemCount: number;
+  contractBudget: number; committeeOrderNo: string; committeeOrderDate: string; unit: string;
+};
+const MACHINE_LABELS: Record<MachineKey, string> = { chem: 'เคมีคลินิก', cbc: 'CBC', immuno: 'ภูมิคุ้มกันวิทยา' };
+const CONTRACT_DEFAULTS: Record<MachineKey, Contract> = {
+  chem: { machineName: 'เครื่องตรวจหาสารชีวเคมีในเลือดและสารคัดหลั่งอัตโนมัติ', contractNo: 'ขก 0033.36/ช 1/2566', contractDate: '2023-01-24', contractItemCount: 22, contractBudget: 12177930, committeeOrderNo: '4565/2565', committeeOrderDate: '2022-10-07', unit: 'ราย' },
+  cbc: { machineName: 'เครื่องตรวจนับเม็ดเลือดแบบสมบูรณ์อัตโนมัติ', contractNo: 'ขก 0033.36/ช 1/2569', contractDate: '2025-10-10', contractItemCount: 1, contractBudget: 726750, committeeOrderNo: '4275/2568', committeeOrderDate: '2025-08-22', unit: 'ราย' },
+  immuno: { machineName: 'เครื่องตรวจทางภูมิคุ้มกันวิทยาอัตโนมัติ', contractNo: 'ขก 0033.36/ช 2/2569', contractDate: '2025-10-24', contractItemCount: 3, contractBudget: 701064, committeeOrderNo: '4276/2568', committeeOrderDate: '2025-08-22', unit: 'report' },
+};
+/** เดาประเภทเครื่องจากชื่อรายการในใบรับ */
+const detectMachine = (names: string[]): MachineKey => {
+  const t = names.join(' ');
+  if (/\b(FT3|FT4|TSH)\b/i.test(t)) return 'immuno';
+  if (/\bCBC\b/i.test(t)) return 'cbc';
+  return 'chem';
+};
+
 type Settings = {
+  contracts: Record<MachineKey, Contract>;
   orgName: string;
   orgAddress: string;
   postcode: string;
   phone: string;
   docNoPrefix: string;
   to: string;
-  machineName: string;
-  contractNo: string;
-  contractDate: string;
-  contractItemCount: number;
-  contractBudget: number;
   fundSource: string;
-  committeeOrderNo: string;
-  committeeOrderDate: string;
   authorityText: string;
-  unit: string;
   garudaUrl: string;
   thaiDigits: boolean;
   officer: Person;
@@ -33,23 +45,16 @@ type Settings = {
 const STORAGE_KEY = 'rentalReceiptPrintSettings.v1';
 
 const DEFAULTS: Settings = {
+  contracts: CONTRACT_DEFAULTS,
   orgName: 'โรงพยาบาลน้ำพอง',
   orgAddress: 'อำเภอน้ำพอง จังหวัดขอนแก่น',
   postcode: '40310',
   phone: '043-441011-2',
   docNoPrefix: 'ขก 0033.036/',
   to: 'ผู้ว่าราชการจังหวัดขอนแก่น',
-  machineName: 'เครื่องตรวจหาสารชีวเคมีในเลือดและสารคัดหลั่งอัตโนมัติ',
-  contractNo: 'ขก 0033.36/ช 1/2566',
-  contractDate: '2023-01-24',
-  contractItemCount: 22,
-  contractBudget: 12177930,
   fundSource: 'เงินบำรุงโรงพยาบาลน้ำพอง จังหวัดขอนแก่น',
-  committeeOrderNo: '4565/2565',
-  committeeOrderDate: '2022-10-07',
   authorityText:
     'ตามคำสั่งสำนักงานปลัดกระทรวงสาธารณสุข ที่ 2993/2563 ลงวันที่ 6 พฤศจิกายน 2563 ปลัดกระทรวงสาธารณสุข ได้มอบอำนาจในการอนุมัติจ่ายเงินบำรุงของหน่วยบริการในสังกัดสำนักงานปลัดกระทรวงสาธารณสุข ที่อยู่ในความรับผิดชอบหรือในจังหวัดของตน ดังนี้ ข้อ 1 (3) ผู้อำนวยการโรงพยาบาลชุมชน ครั้งละไม่เกิน 2,000,000 บาท (สองล้านบาทถ้วน)',
-  unit: 'ราย',
   garudaUrl: '',
   thaiDigits: false,
   officer: { name: 'นางสาวพรพิมล จันเหล่อ', position: 'นักวิชาการพัสดุ' },
@@ -148,7 +153,19 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-      return saved ? { ...DEFAULTS, ...saved } : DEFAULTS;
+      if (!saved) return DEFAULTS;
+      // ค่าที่บันทึกแบบเดิม (ฟิลด์สัญญาอยู่ชั้นนอก) = เครื่องเคมี
+      const old: any = {};
+      if (!saved.contracts) for (const k of Object.keys(CONTRACT_DEFAULTS.chem)) if (saved[k] != null) old[k] = saved[k];
+      return {
+        ...DEFAULTS,
+        ...saved,
+        contracts: {
+          chem: { ...CONTRACT_DEFAULTS.chem, ...old, ...saved.contracts?.chem },
+          cbc: { ...CONTRACT_DEFAULTS.cbc, ...saved.contracts?.cbc },
+          immuno: { ...CONTRACT_DEFAULTS.immuno, ...saved.contracts?.immuno },
+        },
+      };
     } catch {
       return DEFAULTS;
     }
@@ -197,6 +214,13 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
         }),
     [receiptLines, items, row.id],
   );
+  const detected = detectMachine(lines.map((l) => String(l.name)));
+  const [picked, setPicked] = useState<MachineKey | ''>('');
+  const machineKey = picked || detected;
+  const contract = settings.contracts[machineKey];
+  const setContract = <K extends keyof Contract>(k: K, v: Contract[K]) =>
+    setSettings((p) => ({ ...p, contracts: { ...p.contracts, [machineKey]: { ...p.contracts[machineKey], [k]: v } } }));
+
   const grandTotal = useMemo(() => {
     const sum = round2(lines.reduce((s, l) => s + l.total, 0));
     return sum || Number(row.grand_total ?? row.net_amount ?? row.total_amount ?? 0);
@@ -205,9 +229,9 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
   const html = useMemo(
     () =>
       buildHtml({
-        s: settings, memoNo, docDate, serviceMonth, vendorName, invoiceNo, invoiceDate, deliveredDate, lines, grandTotal,
+        s: settings, c: contract, memoNo, docDate, serviceMonth, vendorName, invoiceNo, invoiceDate, deliveredDate, lines, grandTotal,
       }),
-    [settings, memoNo, docDate, serviceMonth, vendorName, invoiceNo, invoiceDate, deliveredDate, lines, grandTotal],
+    [settings, contract, memoNo, docDate, serviceMonth, vendorName, invoiceNo, invoiceDate, deliveredDate, lines, grandTotal],
   );
 
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -271,16 +295,22 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
             <F label="ลงวันที่ (แจ้งส่งมอบ)"><input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></F>
             <F label="วันที่ส่งมอบ"><input type="date" value={deliveredDate} onChange={(e) => setDeliveredDate(e.target.value)} /></F>
 
+            <F label="แบบฟอร์มเครื่อง">
+              <select value={machineKey} onChange={(e) => setPicked(e.target.value as MachineKey)}>
+                {(Object.keys(MACHINE_LABELS) as MachineKey[]).map((k) => <option key={k} value={k}>{MACHINE_LABELS[k]}</option>)}
+              </select>
+            </F>
+
             <h4 style={st.h}>สัญญาเช่า (บันทึกไว้ใช้ครั้งต่อไป)</h4>
-            <F label="ชื่อเครื่อง"><input value={settings.machineName} onChange={(e) => set('machineName', e.target.value)} /></F>
-            <F label="เลขที่สัญญา"><input value={settings.contractNo} onChange={(e) => set('contractNo', e.target.value)} /></F>
-            <F label="ลงวันที่สัญญา"><input type="date" value={settings.contractDate} onChange={(e) => set('contractDate', e.target.value)} /></F>
-            <F label="จำนวนรายการ"><input type="number" value={settings.contractItemCount} onChange={(e) => set('contractItemCount', Number(e.target.value))} /></F>
-            <F label="วงเงินสัญญา (บาท)"><input type="number" step="0.01" value={settings.contractBudget} onChange={(e) => set('contractBudget', Number(e.target.value))} /></F>
+            <F label="ชื่อเครื่อง"><input value={contract.machineName} onChange={(e) => setContract('machineName', e.target.value)} /></F>
+            <F label="เลขที่สัญญา"><input value={contract.contractNo} onChange={(e) => setContract('contractNo', e.target.value)} /></F>
+            <F label="ลงวันที่สัญญา"><input type="date" value={contract.contractDate} onChange={(e) => setContract('contractDate', e.target.value)} /></F>
+            <F label="จำนวนรายการ"><input type="number" value={contract.contractItemCount} onChange={(e) => setContract('contractItemCount', Number(e.target.value))} /></F>
+            <F label="วงเงินสัญญา (บาท)"><input type="number" step="0.01" value={contract.contractBudget} onChange={(e) => setContract('contractBudget', Number(e.target.value))} /></F>
             <F label="แหล่งเงิน"><input value={settings.fundSource} onChange={(e) => set('fundSource', e.target.value)} /></F>
-            <F label="คำสั่งแต่งตั้งกรรมการ ที่"><input value={settings.committeeOrderNo} onChange={(e) => set('committeeOrderNo', e.target.value)} /></F>
-            <F label="ลงวันที่ (คำสั่ง)"><input type="date" value={settings.committeeOrderDate} onChange={(e) => set('committeeOrderDate', e.target.value)} /></F>
-            <F label="หน่วยนับ"><input value={settings.unit} onChange={(e) => set('unit', e.target.value)} /></F>
+            <F label="คำสั่งแต่งตั้งกรรมการ ที่"><input value={contract.committeeOrderNo} onChange={(e) => setContract('committeeOrderNo', e.target.value)} /></F>
+            <F label="ลงวันที่ (คำสั่ง)"><input type="date" value={contract.committeeOrderDate} onChange={(e) => setContract('committeeOrderDate', e.target.value)} /></F>
+            <F label="หน่วยนับ"><input value={contract.unit} onChange={(e) => setContract('unit', e.target.value)} /></F>
             <F label="ข้อระเบียบ"><textarea rows={4} value={settings.authorityText} onChange={(e) => set('authorityText', e.target.value)} /></F>
 
             <h4 style={st.h}>หน่วยงาน</h4>
@@ -292,7 +322,7 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
             <F label="เรียน"><input value={settings.to} onChange={(e) => set('to', e.target.value)} /></F>
             <F label="URL รูปตราครุฑ"><input value={settings.garudaUrl} onChange={(e) => set('garudaUrl', e.target.value)} placeholder="(ไม่บังคับ)" /></F>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '6px 0' }}>
-              <input type="checkbox" checked={settings.thaiDigits} onChange={(e) => set('thaiDigits', e.target.checked)} /> ใช้เลขไทย
+              <input type="checkbox" checked={settings.thaiDigits} onChange={(e) => set('thaiDigits', e.target.checked)} /> ใช้เลขไทย (บันทึกข้อความ)
             </label>
 
             <h4 style={st.h}>ผู้ลงนาม</h4>
@@ -343,20 +373,20 @@ const st: Record<string, React.CSSProperties> = {
 
 /* ---------------- HTML template ---------------- */
 type BuildArgs = {
-  s: Settings; memoNo: string; docDate: string; serviceMonth: string; vendorName: string;
+  s: Settings; c: Contract; memoNo: string; docDate: string; serviceMonth: string; vendorName: string;
   invoiceNo: string; invoiceDate: string; deliveredDate: string;
   lines: { no: number; name: string; qty: number; price: number; total: number }[];
   grandTotal: number;
 };
 
 function buildHtml(a: BuildArgs): string {
-  const { s } = a;
+  const { s, c: ct } = a;
   const vendor = esc(a.vendorName || '....................................');
-  const machine = esc(s.machineName);
+  const machine = esc(ct.machineName);
   const month = thaiMonthYear(a.serviceMonth);
   const total = money(a.grandTotal);
   const totalText = bahtText(a.grandTotal);
-  const budget = `${money(s.contractBudget)} (${bahtText(s.contractBudget)})`;
+  const budget = `${money(ct.contractBudget)} (${bahtText(ct.contractBudget)})`;
 
   const table = `
     <table class="items">
@@ -370,13 +400,12 @@ function buildHtml(a: BuildArgs): string {
       </tr></thead>
       <tbody>
         ${a.lines.map((l) => `<tr>
-          <td class="c">${l.no}</td><td>${esc(l.name)}</td><td class="c">${esc(s.unit)}</td>
+          <td class="c">${l.no}</td><td>${esc(l.name)}</td><td class="c">${esc(ct.unit)}</td>
           <td class="r">${qtyFmt(l.qty)}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.total)}</td>
         </tr>`).join('')}
       </tbody>
       <tfoot>
-        <tr><td colspan="5" class="r b">รวมเป็นเงินทั้งสิ้น</td><td class="r b">${total}</td></tr>
-        <tr><td colspan="6" class="c b">(${totalText})</td></tr>
+        <tr><td colspan="5" class="b">รวมเป็นเงินทั้งสิ้น (${totalText})</td><td class="r b">${total}</td></tr>
       </tfoot>
     </table>`;
 
@@ -390,7 +419,7 @@ function buildHtml(a: BuildArgs): string {
 
   const garuda = s.garudaUrl ? `<img src="${esc(s.garudaUrl)}" class="garuda" />` : '<div class="garuda"></div>';
 
-  /* ---------- ส่วนที่ 1: บันทึกข้อความ ---------- */
+  /* ---------- ส่วนที่ 1: บันทึกข้อความ เครื่อง เคมี ---------- */
   const memo = `
   <section class="page">
     <div class="memo-head">${garuda}<div class="memo-title">บันทึกข้อความ</div></div>
@@ -402,26 +431,26 @@ function buildHtml(a: BuildArgs): string {
     <p class="field"><b>เรื่อง</b> <span class="dot">รายงานผลการตรวจรับน้ำยาที่ใช้กับ${machine} ตามปริมาณ และรายงานผลการทดสอบที่สมบูรณ์ และขออนุมัติเบิกจ่ายเงิน</span></p>
     <p><b>เรียน</b> ${esc(s.to)}</p>
 
-    <p class="sub">1. ต้นเรื่อง</p>
-    <p class="ind">จังหวัดขอนแก่น โดย${esc(s.orgName)} ได้ทำสัญญาเช่า${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(s.contractNo)} ลงวันที่ ${thaiDate(s.contractDate)} จำนวน ${s.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} เพื่อใช้ในราชการของ${esc(s.orgName)} ${esc(s.orgAddress.replace(/^อำเภอ\S+\s*/, ''))}</p>
+    <p class="sub">ต้นเรื่อง</p>
+    <p class="ind">จังหวัดขอนแก่น โดย${esc(s.orgName)} ได้ทำสัญญาเช่า${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} เพื่อใช้ในราชการของ${esc(s.orgName)} ${esc(s.orgAddress.replace(/^อำเภอ\S+\s*/, ''))}</p>
 
-    <p class="sub">2. ข้อเท็จจริง</p>
+    <p class="sub">ข้อเท็จจริง</p>
     <p class="ind">บัดนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ให้กับ${esc(s.orgName)} ประจำเดือน ${month} ตามหนังสือ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} รายละเอียด ดังนี้</p>
     ${table}
-    <p class="ind">คณะกรรมการตรวจรับพัสดุ ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(s.committeeOrderNo)} ลงวันที่ ${thaiDate(s.committeeOrderDate)} ได้ทำการตรวจรับเรียบร้อยแล้ว ปรากฏว่ามีปริมาณและคุณภาพถูกต้องครบถ้วนตามสัญญาเช่า รายละเอียดตามใบตรวจรับพัสดุที่แนบ</p>
+    <p class="ind">โดยมีคณะกรรมการตรวจรับพัสดุ ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้ทำการตรวจรับแล้ว เมื่อวันที่ ${thaiDate(a.deliveredDate)} ปรากฏว่าน้ำยาที่ใช้กับ${machine} ที่ส่งมอบดังกล่าว มีจำนวนตามรายงานผลการทดสอบที่สมบูรณ์ และมีคุณภาพคุณสมบัติถูกต้อง ครบถ้วน ตรงตามสัญญาเช่ากำหนดทุกประการ (ตามใบตรวจรับของคณะกรรมการตรวจรับพัสดุ เอกสารแนบท้ายนี้)</p>
 
-    <p class="sub">3. ข้อระเบียบ</p>
+    <p class="sub">ข้อระเบียบ</p>
     <p class="ind">${esc(s.authorityText)}</p>
 
-    <p class="sub">4. ข้อเสนอ</p>
+    <p class="sub">ข้อเสนอ</p>
     <p class="ind">จึงเรียนมาเพื่อโปรดทราบ และพิจารณาอนุมัติให้ทำการเบิกจ่าย${esc(s.fundSource)} เป็นเงินค่าน้ำยาที่ใช้กับ${machine} ประจำเดือน ${month} เป็นจำนวนเงิน ${total} บาท (${totalText}) ให้กับ ${vendor} ผู้ให้เช่า ต่อไป</p>
 
-    <div class="signs-right">
+    <div class="approve-grid">
+      <div>เรียน ${esc(s.to)}<br/>&emsp;&emsp;เพื่อโปรดทราบ และพิจารณาอนุมัติ</div>
       ${sign(s.officer, 'เจ้าหน้าที่')}
+      <div></div>
+      <div class="order">คำสั่ง ${esc(s.to)}<br/>- ทราบ</div>
       ${sign(s.headOfficer, 'หัวหน้าเจ้าหน้าที่')}
-    </div>
-    <div class="approve">
-      <div>- อนุมัติ</div>
       ${sign(s.director, '', s.directorActingFor)}
     </div>
   </section>`;
@@ -437,7 +466,7 @@ function buildHtml(a: BuildArgs): string {
     <div class="right-blockC">
       <div>วันที่ ${thaiDate(a.docDate)}</div>
     </div>
-    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(s.committeeOrderNo)} ลงวันที่ ${thaiDate(s.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${s.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(s.contractNo)} ลงวันที่ ${thaiDate(s.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
+    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
     ${table}
     <p class="ind">คณะกรรมการตรวจรับพัสดุ ได้ทำการตรวจรับน้ำยาที่ใช้กับ${machine} ตามปริมาณและรายงานผลการทดสอบที่สมบูรณ์ดังกล่าวข้างต้น แล้วเห็นว่า มีปริมาณและคุณภาพถูกต้อง ครบถ้วน ตรงตามสัญญาเช่าทุกประการ ตามที่ ${vendor} ผู้ให้เช่า ได้ส่งมอบในวันที่ ${thaiDate(a.deliveredDate)} และได้ส่งมอบให้แก่ ${esc(s.orgName)} รับไว้เป็นการถูกต้องครบถ้วนแล้ว ในวันนี้</p>
     <div class="signs-right">
@@ -470,8 +499,9 @@ function buildHtml(a: BuildArgs): string {
     </div>
   </section>`;
 
-  let body = memo + inspection + conflict;
-  if (s.thaiDigits) body = body.replace(/>([^<]*)</g, (_m, txt: string) => '>' + toThaiDigits(txt) + '<');
+  let memoHtml = memo;
+  if (s.thaiDigits) memoHtml = memoHtml.replace(/>([^<]*)</g, (_m, txt: string) => '>' + toThaiDigits(txt) + '<');
+  const body = memoHtml + inspection + conflict;
 
   return `<!doctype html><html lang="th"><head><meta charset="utf-8"/>
 <title>ใบตรวจรับเช่า</title>
@@ -490,7 +520,9 @@ function buildHtml(a: BuildArgs): string {
   .field b { white-space: nowrap; font-size: 20pt; }
   .dot { flex: 1; border-bottom: 1px dotted #000; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
-  .sub { font-weight: 700; margin-top: 6pt; }
+  .sub { font-weight: 700; text-decoration: underline; text-indent: 1.5cm; margin-top: 6pt; }
+  .approve-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; margin-top: 14pt; page-break-inside: avoid; }
+  .order { text-align: center; margin-top: 14pt; }
   .ind { text-indent: 1.5cm; text-align: justify; }
   .indno { text-indent: 0cm; text-align: justify; }
   .title { text-align: center; font-size: 16pt; font-weight: 700; margin-bottom: 6pt; }
@@ -511,7 +543,7 @@ function buildHtml(a: BuildArgs): string {
   .signs-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; }
   @media screen {
     body { background: #e9e9e9; padding: 16px 0; }
-    .page { background: #fff; width: 21cm; min-height: 29.7cm; margin: 0 auto 16px; padding: 2cm 2cm 2cm 3cm; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+    .page { background: #fff; width: 21cm; min-height: 29.7cm; margin: 0 auto 16px; padding: 2cm 1.5cm; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   }
 </style></head><body>${body}</body></html>`;
 }
