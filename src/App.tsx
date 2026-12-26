@@ -13,7 +13,7 @@ import RentalReceiptPrint from './RentalReceiptPrint';
 
 import { printPurchaseOrderSlip } from './PurchaseOrderSlip';
 import { AUDIT_LABEL, AuditHistoryPanel, AuditNote, ReasonDialog, latestAuditNote, logRecordAudit, recordLabel } from './AuditLog';
-import type { AppData, Page, ModalKind, DbItem, DbVendor, DbDepartment, DbStaff, DbWarehouse, DbPurchaseOrder, DbReceipt, DbIssue, DbInventoryBalance, DbStockMovement, DbRecordAuditLog, AppItem, AppPurchaseOrder, AppReceipt, AppIssue, AppStockMovement } from './types';
+import type { AppData, Page, ModalKind, EditingRecord, PrintDoc } from './types';
 
 
 
@@ -321,11 +321,11 @@ function App() {
         app_lots: [...raw.stock_lots, ...raw.inventory_lots, ...raw.item_lots, ...raw.lots],
         app_audit_logs: auditRes.error ? [] : (auditRes.data ?? []),
       };
-      setData(next);
+      setData(next as unknown as AppData);
       setSchemaReady(results.every((result) => !result.error));
       if (results.some((result) => result.error)) setMessage('ยังอ่านตารางเดิมได้ไม่ครบ ให้ติดตั้ง LEGACY_SCHEMA_SETUP.sql ก่อนใช้งานระบบ');
       else setMessage('อ่านข้อมูลจากตารางเดิมของคลังแล้ว');
-    } else { setData({}); setSchemaReady(false); }
+    } else { setData({} as AppData); setSchemaReady(false); }
     setLoading(false);
     }, [auth?.isLoggedIn, auth?.isAdmin, auth?.departmentId]);
 
@@ -410,7 +410,7 @@ function App() {
         ({ error } = await supabase.rpc('legacy_create_purchase_order', { p_vendor_id: get('vendor_id'), p_ordered_on: get('doc_date'), p_note: [get('note'), metadata].filter(Boolean).join('\n\n'), p_lines: lines }));
       }
 
-      else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const selectedPo = (data.app_purchase_orders ?? []).find((o) => String(o.id) === get('purchase_order_id')); const receiptOrderLabel = selectedPo ? String(selectedPo.doc_no ?? selectedPo.purchase_number ?? selectedPo.order_number ?? '') : get('receipt_order_search'); const receiptMetadata = [`Order_number: ${receiptOrderLabel}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month'));
+      else if (modal === 'receipts') { const receiptBillNumber = get('receipt_bill_number'); if (!receiptBillNumber) throw new Error('กรุณาระบุเลขที่บิล'); const receiptLines = Array.from({ length: Math.max(1, Number(get('line_count') || 1)) }, (_, index) => ({ item_id: get(`receipt_item_id_${index}`), lot_no: get(`receipt_lot_no_${index}`) || null, expires_on: get(`receipt_expires_on_${index}`) || null, quantity: Number(get(`receipt_quantity_${index}`)) || 0 })).filter((line) => line.item_id); const selectedPo = (data.app_purchase_orders ?? []).find((o) => String(o.id) === get('purchase_order_id')); const receiptOrderLabel = selectedPo ? String(selectedPo.doc_no ?? selectedPo.purchase_number ?? (selectedPo as Row).order_number ?? '') : get('receipt_order_search'); const receiptMetadata = [`Order_number: ${receiptOrderLabel}`, `Bill number: ${receiptBillNumber}`, `เลขโครงการ พศ.: ${get('receipt_fiscal_year')}`, `เลขที่: ${get('receipt_number')}`].join('\n'); ({ data: newDocId, error } = await supabase.rpc('legacy_record_receipt', { p_purchase_order_id: get('purchase_order_id') || null, p_warehouse_id: get('warehouse_id'), p_received_on: get('doc_date'), p_note: [get('note'), receiptMetadata].filter(Boolean).join('\n\n') || null, p_lines: receiptLines })); await setPeriodMonth('receipts', error, newDocId, get('receipt_month'));
         const receiptType = get('receipt_type');
         if (!error && newDocId && receiptType && receiptType !== 'ซื้อ') {
           const { error: typeErr } = await supabase.rpc('legacy_set_receipt_type', {
@@ -609,7 +609,7 @@ function App() {
           const old = (data.app_purchase_order_lines ?? []).find((l) => String(l.purchase_order_id) === String(row.id) && String(l.item_id) === itemId);
           const oldPack = Number(old?.pack_qty ?? 0), oldBase = Number(old?.quantity ?? 0);
           if (oldPack > 0 && oldBase > 0) return oldBase / oldPack;
-          return Number(items.find((x) => String(x.id) === itemId)?.units_per_pack || 1);
+          return Number((items.find((x) => String(x.id) === itemId) as Row | undefined)?.units_per_pack || 1);
         };
         if(newLines.length > 0) {
           const {error: insError} = await supabase.from('purchase_order_lines').insert(
@@ -725,9 +725,9 @@ function App() {
     }
   }
     const groupNames = [...new Set(nav.filter((entry) => canAccess(entry.key)).map((entry) => entry.group))];
-  const filteredRows = (key: string) => (data[key] ?? []).filter((row) => JSON.stringify(row).toLowerCase().includes(query.toLowerCase()));
+  const filteredRows = (key: keyof AppData) => ((data[key] ?? []) as Row[]).filter((row) => JSON.stringify(row).toLowerCase().includes(query.toLowerCase()));
   const purchaseLines = data.app_purchase_order_lines ?? [];
-  const poDateById = new Map((data.app_purchase_orders ?? []).map((p)=>[String(p.id), p.order_date ?? p.ordered_on ?? p.created_at ?? '']));
+  const poDateById = new Map((data.app_purchase_orders ?? []).map((p)=>[String(p.id), p.order_date ?? p.ordered_on ?? (p as Row).created_at ?? '']));
   const purchasePriceByItem = new Map<string,{price:number;date:string}>();
   (data.app_purchase_order_lines ?? []).forEach((line)=>{
     const itemId = String(line.item_id ?? '');
@@ -1165,7 +1165,7 @@ function App() {
       {!schemaReady && auth?.isLoggedIn && <div className="notice" style={{background:'#fff7e8',border:'1px solid #f1d5a5',borderRadius:10,padding:12,margin:'12px 0',fontSize:13}}><AlertTriangle size={15}/> เปิดไฟล์ <code>LEGACY_SCHEMA_SETUP.sql</code> (ตรวจสอบก่อน) แล้วรันใน Supabase → SQL Editor เพื่อเปิดสิทธิ์อ่านและติดตั้ง RPC บนตารางเดิมก่อนใช้ปุ่มบันทึก</div>}
       {activePage === 'users' && isAdmin && <UsersAdminPage />}
 
-      {activePage === 'overview' && <Overview data={data} stock={publicStock} loading={loading} go={go}/>}
+      {activePage === 'overview' && <Overview data={data as unknown as Record<string, Row[]>} stock={publicStock} loading={loading} go={go}/>}
       {activePage === 'stock' && <StockPage rows={filteredStock} authenticated={isAdmin} onOpening={() => openCreate('opening')} />}
       {activePage === 'supplies' && <MasterPage page="supplies" rows={filteredRows('app_items').map((row)=>({...row,purchase_price:purchasePriceOf(row.id)}))} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'supplies',row})} onDelete={(row)=>void deleteRecord('supplies',row)} busy={busy}/>}
       {activePage === 'vendors' && <MasterPage page="vendors" rows={filteredRows('app_vendors')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'vendors',row})} onDelete={(row)=>void deleteRecord('vendors',row)} busy={busy}/>}
@@ -1176,7 +1176,7 @@ function App() {
       {activePage === 'issues' && <DocumentTable page="issues" rows={filteredRows('app_issues')} onOpen={(row) => setPrintDoc({kind:'issue',row})} onPrint={() => window.print()} onIssueAction={issueAction} onIssueStatusAction={(action, row) => setIssueConfirmTarget({ action, row })} onEdit={(row)=>setEditingRecord({page:'issues',row})} onDelete={(row)=>void deleteRecord('issues',row)} auditLogs={data.app_audit_logs ?? []} onAuditNote={(row)=>setNoteTarget({page:'issues',row})} busy={busy}/>}
       {['supplies','vendors','departments','staff','orders','receipts','issues'].includes(activePage) && <AuditHistoryPanel entity={activePage} logs={data.app_audit_logs ?? []} ready={auditReady}/>}
       {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} auditLogs={data.app_audit_logs ?? []} />}
-      {activePage === 'monthly' && <MonthlyReport data={data} />}
+      {activePage === 'monthly' && <MonthlyReport data={data as unknown as Record<string, Row[]>} />}
       {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines}/>}
       {activePage === 'issue-report' && <IssueReport issues={data.app_issues ?? []} issueLines={data.app_issue_lines ?? []} movements={data.app_stock_movements ?? []} items={items} departments={data.app_departments ?? []} lots={data.app_lots ?? []}/>}
       </>}</div><footer className="app-footer"><span>LABSTOCK · ระบบจัดซื้อและคลังพัสดุ</span><span>บัญชีและสิทธิ์ควบคุมโดย Supabase</span></footer>
@@ -1764,7 +1764,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
     const measure = (qty: number, unitCost: number) => (appliedFilters.mode === 'VALUE' ? qty * unitCost : qty);
 
     // ---------- ต้นทุนต่อหน่วย ----------
-    const poDateMap = new Map(orders.map((p) => [String(p.id), String(p.order_date ?? p.ordered_on ?? p.created_at ?? '')]));
+    const poDateMap = new Map(orders.map((p) => [String(p.id), String(p.order_date ?? p.ordered_on ?? (p as Row).created_at ?? '')]));
     const latestPoPackPrice = new Map<string, { price: number; date: string }>();
     poLines.forEach((l) => {
       const itemId = String(l.item_id ?? '');
@@ -2666,7 +2666,7 @@ function EntryModal({ kind, items, vendors, departments, staff, groups, uoms, wa
   const [fiscalYear,setFiscalYear]=useState(fiscalYearFor(today()));
   const [deliveryDays,setDeliveryDays]=useState(60);
   const [expectedDeliveryDate,setExpectedDeliveryDate]=useState(addDateDays(today(),60));
-  const [orderTotal,setOrderTotal]=useState(0);
+  const [,setOrderTotal]=useState(0);
   const [issueFiscalYear,setIssueFiscalYear]=useState(fiscalYearFor(today()));
   const [issueMonth,setIssueMonth]=useState(new Date().toISOString().slice(0,7));
   const [issueDate,setIssueDate]=useState(today());

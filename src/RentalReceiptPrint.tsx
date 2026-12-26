@@ -210,7 +210,8 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
           const item = items.find((it) => String(it.id) === String(l.item_id));
           const qty = Number(l.accepted_qty ?? l.received_qty ?? l.quantity ?? 0);
           const price = Number(l.unit_price ?? l.unit_cost ?? item?.reference_price ?? item?.standard_cost ?? 0);
-          return { no: i + 1, name: item?.name ?? l.item_name ?? '-', qty, price, total: round2(qty * price) };
+          const usedFallback = !Number(l.unit_price ?? l.unit_cost);
+          return { usedFallback, no: i + 1, name: item?.name ?? l.item_name ?? '-', qty, price, total: round2(qty * price) };
         }),
     [receiptLines, items, row.id],
   );
@@ -285,6 +286,12 @@ export default function RentalReceiptPrint({ row, receiptLines, orders, items, v
             <datalist id="rental-staff-list">
               {staff.map((x) => <option key={x.id} value={x.full_name} />)}
             </datalist>
+
+            {lines.some((l) => l.usedFallback) && (
+              <div role="alert" style={{ background: '#fff4ce', color: '#5c4400', padding: 8, borderRadius: 6, fontSize: 13 }}>
+                ตรวจสอบราคาก่อนพิมพ์: รายการที่ {lines.filter((l) => l.usedFallback).map((l) => l.no).join(', ')} ไม่มีราคาต่อหน่วยในใบรับ (หรือเป็น 0)
+              </div>
+            )}
 
             <h4 style={st.h}>ข้อมูลเอกสารนี้</h4>
             <F label="เลขที่หนังสือ (ต่อท้าย)"><input value={memoNo} onChange={(e) => setMemoNo(e.target.value)} placeholder="เลขที่ใบสั่งซื้อ" /></F>
@@ -466,7 +473,7 @@ function buildHtml(a: BuildArgs): string {
     <div class="right-blockC">
       <div>วันที่ ${thaiDate(a.docDate)}</div>
     </div>
-    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
+    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
     ${table}
     <p class="ind">คณะกรรมการตรวจรับพัสดุ ได้ทำการตรวจรับน้ำยาที่ใช้กับ${machine} ตามปริมาณและรายงานผลการทดสอบที่สมบูรณ์ดังกล่าวข้างต้น แล้วเห็นว่า มีปริมาณและคุณภาพถูกต้อง ครบถ้วน ตรงตามสัญญาเช่าทุกประการ ตามที่ ${vendor} ผู้ให้เช่า ได้ส่งมอบในวันที่ ${thaiDate(a.deliveredDate)} และได้ส่งมอบให้แก่ ${esc(s.orgName)} รับไว้เป็นการถูกต้องครบถ้วนแล้ว ในวันนี้</p>
     <div class="signs-right">
@@ -483,8 +490,8 @@ function buildHtml(a: BuildArgs): string {
   const conflict = `
   <section class="page">
     <div class="title" style="font-size:16pt">แบบแสดงความบริสุทธิ์ใจในการจัดซื้อจัดจ้างทุกวิธีของหน่วยงาน  <br/>ในการเปิดเผยข้อมูลความขัดแย้งทางผลประโยชน์<br/>ของหัวหน้าเจ้าหน้าที่ เจ้าหน้าที่ และคณะกรรมการตรวจรับพัสดุ</div>
-    <p class="ind">ประกอบรายการจัดซื้อ/จัดเช่า${machine} พร้อมน้ำยา <br/> <p class="ind">บันทึกข้อความ เลขที่ ${esc(s.docNoPrefix.replace(/^ขก\s*/, ''))}${esc(a.memoNo)}  ลงวันที่ ${thaiDate(a.docDate)} </p>
-             <br />
+    <p class="ind">ประกอบรายการจัดซื้อ/จัดเช่า${machine} พร้อมน้ำยา</p>
+    <p class="ind">บันทึกข้อความ เลขที่ ${esc(s.docNoPrefix.replace(/^ขก\s*/, ''))}${esc(a.memoNo)}  ลงวันที่ ${thaiDate(a.docDate)} </p>
     <div class="people-list" style="display: grid; grid-template-columns: max-content 1fr; column-gap: 24px; row-gap: 2px;">
       ${people.map(([p, r]) => `
         <p class="indno" style="margin: 0; white-space: nowrap;">ข้าพเจ้า ${esc(p.name)}</p>
@@ -503,25 +510,28 @@ function buildHtml(a: BuildArgs): string {
   if (s.thaiDigits) memoHtml = memoHtml.replace(/>([^<]*)</g, (_m, txt: string) => '>' + toThaiDigits(txt) + '<');
   const body = memoHtml + inspection + conflict;
 
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"/>
+ return `<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
 <title>ใบตรวจรับเช่า</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
 <style>
   @page { size: A4; margin: 2cm 1.5cm 2cm 1.5cm; }
   * { box-sizing: border-box; }
-  body { font-family: 'TH SarabunPSK','TH Sarabun New','Sarabun',sans-serif; font-size: 16pt; line-height: 1.3; color: #000; margin: 0; }
+  body { font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.3; color: #000; margin: 0; }
   p { margin: 0 0 4pt; }
-  .page { page-break-after: always; }
-  .page:last-child { page-break-after: auto; }
+  .page { page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
   .memo-head { position: relative; height: 1.6cm; margin-bottom: 6pt; }
   .garuda { position: absolute; left: 0; top: 0; height: 1.5cm; }
   .memo-title { text-align: center; font-size: 29pt; font-weight: 700; line-height: 1.5cm; }
-  .field { display: flex; gap: 6pt; }
+  .field { display: flex; align-items: baseline; gap: 6pt; }
   .field b { white-space: nowrap; font-size: 20pt; }
   .dot { flex: 1; border-bottom: 1px dotted #000; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
   .sub { font-weight: 700; text-decoration: underline; text-indent: 1.5cm; margin-top: 6pt; }
-  .approve-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; margin-top: 14pt; page-break-inside: avoid; }
+  .approve-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; margin-top: 14pt; page-break-inside: avoid; break-inside: avoid; }
   .order { text-align: center; margin-top: 14pt; }
   .ind { text-indent: 1.5cm; text-align: justify; }
   .indno { text-indent: 0cm; text-align: justify; }
@@ -529,21 +539,28 @@ function buildHtml(a: BuildArgs): string {
   .right-block { margin-left: 60%; margin-bottom: 8pt; }
   .right-blockC { margin-left: 50%; margin-bottom: 8pt; }
   .right-blockR { margin-left: 70%; margin-bottom: 8pt; }
-  
+
   table.items { width: 100%; border-collapse: collapse; margin: 6pt 0 8pt; font-size: 14pt; }
   table.items th, table.items td { border: 1px solid #000; padding: 1pt 4pt; vertical-align: top; }
   table.items th { text-align: center; font-weight: 700; line-height: 1.1; }
   table.items thead { display: table-header-group; }
-  table.items tr { page-break-inside: avoid; }
+  table.items tr { page-break-inside: avoid; break-inside: avoid; }
   .c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; }
-  .sign { text-align: center; margin-top: 22pt; page-break-inside: avoid; }
+  .sign { text-align: center; margin-top: 22pt; page-break-inside: avoid; break-inside: avoid; }
   .signs-right .sign { margin-left: 40%; }
-  .approve { margin-top: 18pt; margin-left: 40%; page-break-inside: avoid; }
+  .approve { margin-top: 18pt; margin-left: 40%; page-break-inside: avoid; break-inside: avoid; }
   .approve > div:first-child { margin-bottom: -10pt; }
   .signs-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; }
   @media screen {
     body { background: #e9e9e9; padding: 16px 0; }
     .page { background: #fff; width: 21cm; min-height: 29.7cm; margin: 0 auto 16px; padding: 2cm 1.5cm; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   }
-</style></head><body>${body}</body></html>`;
+  @media print {
+    body { background: none; padding: 0; }
+    .page { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>${body}</body>
+</html>`;
 }
