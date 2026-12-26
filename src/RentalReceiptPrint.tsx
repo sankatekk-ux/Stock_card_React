@@ -455,7 +455,14 @@ function buildHtml(a: BuildArgs): string {
   <section class="page">
     <div class="title" style="font-size:16pt">แบบแสดงความบริสุทธิ์ใจในการจัดซื้อจัดจ้างทุกวิธีของหน่วยงาน  <br/>ในการเปิดเผยข้อมูลความขัดแย้งทางผลประโยชน์<br/>ของหัวหน้าเจ้าหน้าที่ เจ้าหน้าที่ และคณะกรรมการตรวจรับพัสดุ</div>
     <p class="ind">ประกอบรายการจัดซื้อ/จัดเช่า${machine} พร้อมน้ำยา <br/> <p class="ind">บันทึกข้อความ เลขที่ ${esc(s.docNoPrefix.replace(/^ขก\s*/, ''))}${esc(a.memoNo)}  ลงวันที่ ${thaiDate(a.docDate)} </p>
-       <br>${people.map(([p, r]) => `<p class="indno" style="margin:0">ข้าพเจ้า ${esc(p.name)} ตำแหน่ง ${esc(p.position)} (${r})</p>`).join('')}
+             <br>
+    <div class="people-list" style="display: grid; grid-template-columns: max-content 1fr; column-gap: 24px; row-gap: 2px;">
+      ${people.map(([p, r]) => `
+        <p class="indno" style="margin: 0; white-space: nowrap;">ข้าพเจ้า ${esc(p.name)}</p>
+        <p class="indno" style="margin: 0;">ตำแหน่ง ${esc(p.position)} (${esc(r)})</p>
+      `).join('')}
+    </div>
+     
     <p class="ind">ขอให้คำรับรองว่าไม่มีความเกี่ยวข้องหรือมีส่วนได้ส่วนเสียไม่ว่าโดยตรงหรือโดยอ้อม หรือผลประโยชน์ใดๆ ที่ก่อให้เกิดความขัดแย้งทางผลประโยชน์กับผู้ขาย ผู้รับจ้าง ผู้เสนองาน หรือผู้ชนะประมูล หรือผู้มีส่วนเกี่ยวข้องที่เข้ามามีนิติสัมพันธ์ และวางตัวเป็นกลางในการดำเนินการเกี่ยวกับการพัสดุ ปฏิบัติหน้าที่ด้วยจิตสำนึก ด้วยความโปร่งใส สามารถให้มีผู้เกี่ยวข้องตรวจสอบได้ทุกเวลา มุ่งประโยชน์ส่วนรวมเป็นสำคัญ ตามที่ระบุไว้ในประกาศสำนักงานปลัดกระทรวงสาธารณสุข ว่าด้วยแนวทางปฏิบัติงานเพื่อตรวจสอบบุคลากรในหน่วยงานด้านการจัดซื้อจัดจ้าง พ.ศ. 2560</p>
     <p class="ind">หากปรากฏว่าเกิดความขัดแย้งทางผลประโยชน์ระหว่างข้าพเจ้ากับผู้ขาย ผู้รับจ้าง ผู้เสนองาน หรือผู้ชนะประมูล หรือผู้มีส่วนเกี่ยวข้องที่เข้ามามีนิติสัมพันธ์ ข้าพเจ้าจะรายงานให้ทราบโดยทันที</p>
     <div class="signs-grid">
@@ -470,7 +477,7 @@ function buildHtml(a: BuildArgs): string {
 <title>ใบตรวจรับเช่า</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
 <style>
-  @page { size: A4; margin: 2cm 1.5cm 2cm 2cm; }
+  @page { size: A4; margin: 2cm 1.5cm 2cm 1.5cm; }
   * { box-sizing: border-box; }
   body { font-family: 'TH SarabunPSK','TH Sarabun New','Sarabun',sans-serif; font-size: 16pt; line-height: 1.3; color: #000; margin: 0; }
   p { margin: 0 0 4pt; }
@@ -489,6 +496,8 @@ function buildHtml(a: BuildArgs): string {
   .title { text-align: center; font-size: 16pt; font-weight: 700; margin-bottom: 6pt; }
   .right-block { margin-left: 60%; margin-bottom: 8pt; }
   .right-blockC { margin-left: 50%; margin-bottom: 8pt; }
+  .right-blockR { margin-left: 70%; margin-bottom: 8pt; }
+  
   table.items { width: 100%; border-collapse: collapse; margin: 6pt 0 8pt; font-size: 14pt; }
   table.items th, table.items td { border: 1px solid #000; padding: 1pt 4pt; vertical-align: top; }
   table.items th { text-align: center; font-weight: 700; line-height: 1.1; }
