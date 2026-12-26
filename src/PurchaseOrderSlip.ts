@@ -31,6 +31,7 @@ function bahtText(amount: number): string {
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
 const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
+
 export function printPurchaseOrderSlip(row: Row, lines: Row[], items: Row[], vendors: Row[]) {
   const docLines = lines.filter((l) => String(l.purchase_order_id) === String(row.id)).map((l) => {
     const item = items.find((x) => String(x.id) === String(l.item_id));
@@ -45,21 +46,24 @@ export function printPurchaseOrderSlip(row: Row, lines: Row[], items: Row[], ven
   const fy = Number(row.fiscal_year) || (d ? d.getFullYear() + 543 + (d.getMonth() >= 9 ? 1 : 0) : '');
   const docNo = String(row.doc_no ?? '');
   const orderNo = docNo.includes('/') || !fy ? docNo : `${docNo}/${fy}`;
-
+  const monthYear = d
+    ? `ประจำเดือน ${d.toLocaleDateString('th-TH', { year: 'numeric', month: 'long' })}`
+    : 'ประจำเดือน ....................';
   const rows = docLines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td>${l.qty.toLocaleString('en-US')}</td><td>${fmt(l.price)}</td><td>${fmt(l.amount)}</td></tr>`).join('');
-
   const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบสั่งซื้อ ${esc(orderNo)}</title>
+
+
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
 @page{size:A4 portrait;margin:12mm 13mm}
-body{margin:0;font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:12pt;line-height:1.45;color:#000}
-h1{font-size:13pt;font-weight:400;text-align:center;margin:6mm 0 9mm}
+body{margin:0;font-family:'TH Sarabun New','Sarabun',sans-serif;font-size:15pt;line-height:1.45;color:#000}
+h1{font-size:15pt;font-weight:400;text-align:center;margin:6mm 0 9mm}
 .head{display:flex;justify-content:space-between}
 .org{width:62mm}
 .date{margin:8mm 0 4mm 56%}
 .indent{margin:4mm 0 6mm 14mm}
-table{width:100%;border-collapse:collapse;font-family:Arial,'Sarabun',sans-serif;font-size:9pt}
-th,td{border:1px solid #000;padding:2px 4px;text-align:left;vertical-align:top}
+table{width:100%;border-collapse:collapse;font-family:'TH Sarabun New',Arial,'Sarabun',sans-serif;font-size:13pt}
+th,td{border:1px solid #000;padding:1px 2px;text-align:left;vertical-align:top}
 tr{page-break-inside:avoid}
 th,td{text-align:center}
 td:nth-child(2){text-align:left}
@@ -69,7 +73,26 @@ td:nth-child(2){text-align:left}
 .signs{flex:1;text-align:center}
 .signs>div{margin-bottom:9mm}
 .note{margin-top:20mm;font-size:10pt;page-break-inside:avoid}
-</style></head><body>
+.page-break {
+  break-before: page;
+  page-break-before: always;
+}
+  /* บังคับความสูงขั้นต่ำทุกแถว */
+tr {
+  height: 8mm;
+}
+
+/* หรือกำหนดแยกเฉพาะแถวหัวตาราง / แถวเนื้อหา */
+th {
+  height: 9mm;
+}
+td {
+  height: 5mm;
+  vertical-align: middle; /* จัดข้อความให้อยู่กึ่งกลางแนวตั้ง */
+}
+</style>
+
+</head><body>
 <h1>ใบสั่งซื้อ/จ้าง</h1>
 <div class="head"><div>ที่ ${REF_PREFIX}/ ${esc(orderNo)}</div>
 <div class="org">โรงพยาบาลน้ำพอง<br>122/2 ถ. มิตรภาพ อำเภอน้ำพอง<br>จังหวัดขอนแก่น โทร. 40310</div></div>
@@ -93,6 +116,17 @@ td:nth-child(2){text-align:left}
 <div>ลงชื่อ .............................. ผู้ขาย</div></div></div>
 <div class="note">หมายเหตุ&nbsp; 1. บริษัท, ห้างร้าน ต้องส่งใบสั่งซื้อมาพร้อมกับใบส่งของทุกครั้ง หากไม่ส่งมา รพ. ไม่รับผิดชอบของที่สั่ง<br>
 2. กรณี จ้างทำของ ให้ปิดอากรแสตมป์ 1 บาท ต่อค่าจ้าง 1,000 บาท ค่าอากรแสตมป์ ที่มีจำนวนไม่ถึง 1 บาท หรือเศษของบาท ได้รับการยกเว้นอากร<br>ตามพระราชกฤษฎี (ฉบับที่ 10) พ.ศ. 2500 มาตรา 6 (11)</div>
+
+// แบบตรวจรับเช่าเครื่อง 
+<h1 class="page-break">โรงพยาบาลน้ำพอง <br/>สรุปจำนวนการตรวจวิเคราะห์ <br> ${monthYear}</h1>
+<table><colgroup><col style="width:10%"><col style="width:43%"><col style="width:15%"><col style="width:16%"><col style="width:16%"></colgroup>
+<thead><tr><th>ลำดับที่</th><th>รายการ</th><th>จำนวน (ราย)</th><th>ราคาต่อหน่วย(บาท)</th><th>ราคารวม (บาท)</th></tr></thead><tbody>${rows}</tbody></table>
+<div>รวม&nbsp; ${docLines.length} รายการ เป็นเงิน ${fmt(total)}&nbsp; บาท (${bahtText(total)})</div>
+
+<div class="cols"><div class="terms"><b></b></div>
+<div class="signs">
+<div>ลงชื่อ .............................. เจ้าหน้าที่พัสดุ<br>(${OFFICER.name})<br>${OFFICER.position}</div>
+
 </body></html>`;
 
   const frame = document.createElement('iframe');
@@ -101,6 +135,7 @@ td:nth-child(2){text-align:left}
   document.body.appendChild(frame);
   const win = frame.contentWindow!;
   const doc = frame.contentDocument!;
+
   doc.open(); doc.write(html); doc.close();
   // ต้องผูก event หลัง doc.open() เพราะ open() จะล้าง handler ของหน้าต่างทิ้ง
   let done = false;
@@ -113,4 +148,5 @@ td:nth-child(2){text-align:left}
   };
   const trigger = () => { void doc.fonts.ready.then(go, go); };
   if (doc.readyState === 'complete') trigger(); else win.addEventListener('load', trigger);
+  
 }
