@@ -484,7 +484,7 @@ function buildHtml(a: BuildArgs): string {
   <section class="page">
     <div class="title" style="font-size:16pt">แบบแสดงความบริสุทธิ์ใจในการจัดซื้อจัดจ้างทุกวิธีของหน่วยงาน  <br/>ในการเปิดเผยข้อมูลความขัดแย้งทางผลประโยชน์<br/>ของหัวหน้าเจ้าหน้าที่ เจ้าหน้าที่ และคณะกรรมการตรวจรับพัสดุ</div>
     <p class="ind">ประกอบรายการจัดซื้อ/จัดเช่า${machine} พร้อมน้ำยา <br/> <p class="ind">บันทึกข้อความ เลขที่ ${esc(s.docNoPrefix.replace(/^ขก\s*/, ''))}${esc(a.memoNo)}  ลงวันที่ ${thaiDate(a.docDate)} </p>
-             <br>
+             <br />
     <div class="people-list" style="display: grid; grid-template-columns: max-content 1fr; column-gap: 24px; row-gap: 2px;">
       ${people.map(([p, r]) => `
         <p class="indno" style="margin: 0; white-space: nowrap;">ข้าพเจ้า ${esc(p.name)}</p>
