@@ -54,7 +54,7 @@ const DEFAULTS: Settings = {
   to: 'ผู้ว่าราชการจังหวัดขอนแก่น',
   fundSource: 'เงินบำรุงโรงพยาบาลน้ำพอง จังหวัดขอนแก่น',
   authorityText:
-    'ตามคำสั่งสำนักงานปลัดกระทรวงสาธารณสุข ที่ 2993/2563 ลงวันที่ 6 พฤศจิกายน 2563 ปลัดกระทรวงสาธารณสุข ได้มอบอำนาจในการอนุมัติจ่ายเงินบำรุงของหน่วยบริการในสังกัดสำนักงานปลัดกระทรวงสาธารณสุข ที่อยู่ในความรับผิดชอบหรือในจังหวัดของตน ดังนี้ ข้อ 1 (3) ผู้อำนวยการโรงพยาบาลชุมชน ครั้งละไม่เกิน 2,000,000 บาท (สองล้านบาทถ้วน)',
+    'ตามคำสั่งสำนักงานปลัดกระทรวงสาธารณสุข ที่ 2993/2563 ลงวันที่ 6 พฤศจิกายน 2563 ปลัดกระทรวงสาธารณสุข ได้มอบอำนาจในการอนุมัติจ่ายเงินบำรุงของหน่วยบริการในสังกัดสำนักงานปลัดกระทรวงสาธารณสุข ที่อยู่ในความรับผิดชอบหรือในจังหวัดของตน ดังนี้',
   garudaUrl: '',
   thaiDigits: false,
   officer: { name: 'นางสาวพรพิมล จันเหล่อ', position: 'นักวิชาการพัสดุ' },
@@ -440,12 +440,13 @@ function buildHtml(a: BuildArgs): string {
     <p class="ind">จังหวัดขอนแก่น โดย${esc(s.orgName)} ได้ทำสัญญาเช่า${machine} พร้อมน้ำยา ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} เพื่อใช้ในราชการของ${esc(s.orgName)} ${esc(s.orgAddress.replace(/^อำเภอ\S+\s*/, ''))}</p>
 
     <p class="sub">ข้อเท็จจริง</p>
-    <p class="ind">บัดนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ให้กับ${esc(s.orgName)} ประจำเดือน ${month} ตามหนังสือ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} รายละเอียด ดังนี้</p>
+    <p class="ind">บัดนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ให้กับ${esc(s.orgName)} ประจำเดือน ${month} ตามหนังสือ${vendor} ผู้ให้เช่า ที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)}  รายละเอียด ดังนี้</p>
     ${table}
     <p class="ind">โดยมีคณะกรรมการตรวจรับพัสดุ ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้ทำการตรวจรับแล้ว เมื่อวันที่ ${thaiDate(a.deliveredDate)} ปรากฏว่าน้ำยาที่ใช้กับ${machine} ที่ส่งมอบดังกล่าว มีจำนวนตามรายงานผลการทดสอบที่สมบูรณ์ และมีคุณภาพคุณสมบัติถูกต้อง ครบถ้วน ตรงตามสัญญาเช่ากำหนดทุกประการ (ตามใบตรวจรับของคณะกรรมการตรวจรับพัสดุ เอกสารแนบท้ายนี้)</p>
 
     <p class="sub">ข้อระเบียบ</p>
     <p class="ind">${esc(s.authorityText)}</p>
+    <p class="ind">ข้อ 1 (3) ผู้อำนวยการโรงพยาบาลชุมชน ครั้งละไม่เกิน 2,000,000 บาท (สองล้านบาทถ้วน) </p>
 
     <p class="sub">ข้อเสนอ</p>
     <p class="ind">จึงเรียนมาเพื่อโปรดทราบ และพิจารณาอนุมัติให้ทำการเบิกจ่าย${esc(s.fundSource)} เป็นเงินค่าน้ำยาที่ใช้กับ${machine} ประจำเดือน ${month} เป็นจำนวนเงิน ${total} บาท (${totalText}) ให้กับ ${vendor} ผู้ให้เช่า ต่อไป</p>
@@ -471,9 +472,12 @@ function buildHtml(a: BuildArgs): string {
     <div class="right-blockC">
       <div>วันที่ ${thaiDate(a.docDate)}</div>
     </div>
-    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
+    <p class="ind">ตามคำสั่งจังหวัดขอนแก่น ที่ ${esc(ct.committeeOrderNo)} ลงวันที่ ${thaiDate(ct.committeeOrderDate)} ได้แต่งตั้ง ข้าพเจ้าผู้มีนามข้างท้ายนี้เป็นคณะกรรมการตรวจรับพัสดุ ในการเช่า${machine} พร้อมน้ำยา จำนวน ${ct.contractItemCount} รายการ ในวงเงิน ${budget} จัดเช่าด้วย${esc(s.fundSource)} </p>
+    <p class="ind">ในการนี้ ${vendor} ผู้ให้เช่า ได้ทำการส่งมอบน้ำยาที่ใช้กับ${machine} ตามสัญญาเช่า เลขที่ ${esc(ct.contractNo)} ลงวันที่ ${thaiDate(ct.contractDate)} ตามหนังสือแจ้งส่งมอบของ ${vendor} ผู้ให้เช่า ที่ ${esc(a.invoiceNo || '..............')} ลงวันที่ ${thaiDate(a.invoiceDate)} โดยรายละเอียดดังนี้</p>
+    
     ${table}
     <p class="ind">คณะกรรมการตรวจรับพัสดุ ได้ทำการตรวจรับน้ำยาที่ใช้กับ${machine} ตามปริมาณและรายงานผลการทดสอบที่สมบูรณ์ดังกล่าวข้างต้น แล้วเห็นว่า มีปริมาณและคุณภาพถูกต้อง ครบถ้วน ตรงตามสัญญาเช่าทุกประการ ตามที่ ${vendor} ผู้ให้เช่า ได้ส่งมอบในวันที่ ${thaiDate(a.deliveredDate)} และได้ส่งมอบให้แก่ ${esc(s.orgName)} รับไว้เป็นการถูกต้องครบถ้วนแล้ว ในวันนี้</p>
+    <p class="ind">คณะกรรมการตรวจรับพัสดุ จึงพร้อมกันลงลายมือชื่อไว้เป็นหลักฐาน</p>
     <div class="signs-right">
       ${s.committee.map((c, i) => sign(c, i === 0 ? 'ประธานกรรมการ' : 'กรรมการ')).join('')}
     </div>
@@ -488,17 +492,20 @@ function buildHtml(a: BuildArgs): string {
   const conflict = `
   <section class="page">
     <div class="title" style="font-size:16pt">แบบแสดงความบริสุทธิ์ใจในการจัดซื้อจัดจ้างทุกวิธีของหน่วยงาน  <br/>ในการเปิดเผยข้อมูลความขัดแย้งทางผลประโยชน์<br/>ของหัวหน้าเจ้าหน้าที่ เจ้าหน้าที่ และคณะกรรมการตรวจรับพัสดุ</div>
+    <div class="title" style="font-size:16pt"> ------------------------------------------------------------------</p></div>
     <p class="ind">ประกอบรายการจัดซื้อ/จัดเช่า${machine} พร้อมน้ำยา</p>
     <p class="ind">บันทึกข้อความ เลขที่ ${esc(s.docNoPrefix.replace(/^ขก\s*/, ''))}${esc(a.memoNo)}  ลงวันที่ ${thaiDate(a.docDate)} </p>
+    <br/>
     <div class="people-list" style="display: grid; grid-template-columns: max-content 1fr; column-gap: 24px; row-gap: 2px;">
       ${people.map(([p, r]) => `
         <p class="indno" style="margin: 0; white-space: nowrap;">ข้าพเจ้า ${esc(p.name)}</p>
         <p class="indno" style="margin: 0;">ตำแหน่ง ${esc(p.position)} (${esc(r)})</p>
       `).join('')}
     </div>
-     
+     <br/>
     <p class="ind">ขอให้คำรับรองว่าไม่มีความเกี่ยวข้องหรือมีส่วนได้ส่วนเสียไม่ว่าโดยตรงหรือโดยอ้อม หรือผลประโยชน์ใดๆ ที่ก่อให้เกิดความขัดแย้งทางผลประโยชน์กับผู้ขาย ผู้รับจ้าง ผู้เสนองาน หรือผู้ชนะประมูล หรือผู้มีส่วนเกี่ยวข้องที่เข้ามามีนิติสัมพันธ์ และวางตัวเป็นกลางในการดำเนินการเกี่ยวกับการพัสดุ ปฏิบัติหน้าที่ด้วยจิตสำนึก ด้วยความโปร่งใส สามารถให้มีผู้เกี่ยวข้องตรวจสอบได้ทุกเวลา มุ่งประโยชน์ส่วนรวมเป็นสำคัญ ตามที่ระบุไว้ในประกาศสำนักงานปลัดกระทรวงสาธารณสุข ว่าด้วยแนวทางปฏิบัติงานเพื่อตรวจสอบบุคลากรในหน่วยงานด้านการจัดซื้อจัดจ้าง พ.ศ. 2560</p>
     <p class="ind">หากปรากฏว่าเกิดความขัดแย้งทางผลประโยชน์ระหว่างข้าพเจ้ากับผู้ขาย ผู้รับจ้าง ผู้เสนองาน หรือผู้ชนะประมูล หรือผู้มีส่วนเกี่ยวข้องที่เข้ามามีนิติสัมพันธ์ ข้าพเจ้าจะรายงานให้ทราบโดยทันที</p>
+    <br/>
     <div class="signs-grid">
       ${people.map(([p, r]) => sign(p, r)).join('')}
     </div>
@@ -548,15 +555,32 @@ function buildHtml(a: BuildArgs): string {
   .signs-right .sign { margin-left: 40%; }
   .approve { margin-top: 18pt; margin-left: 40%; page-break-inside: avoid; break-inside: avoid; }
   .approve > div:first-child { margin-bottom: -10pt; }
-  .signs-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; }
-    /* หัวหน้า (ช่องที่ 1): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -2.3cm */
-  .signs-grid .sign:nth-child(1) > div:nth-child(n+2) { position: relative; left: -0.9cm; }
-  /* ประธานกรรมการ (ช่องที่ 3): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -2.3cm */
-  .signs-grid .sign:nth-child(3) > div:nth-child(n+2) { position: relative; left: -1.8cm; }
-  /* กรรมการ (ช่องที่ 4): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -1.2cm */
-  .signs-grid .sign:nth-child(4) > div:nth-child(n+2) { position: relative; left: -1.2cm; }
+
+  .signs-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 12pt;
+    row-gap: 24pt; /* ระยะห่างระหว่างแถวบน-ล่าง */
+  }
+
+  .signs-grid .sign {
+    text-align: left;
+    margin-top: 0;
+    page-break-inside: avoid;
+  }
+
+  /* บรรทัดที่ 2 (ชื่อในวงเล็บ): เยื้องให้ตรงกลางใต้เส้นจุด */
+  .signs-grid .sign > div:nth-child(2) {
+    padding-left: 1.1cm;
+  }
+
+  /* บรรทัดที่ 3 (ตำแหน่ง): ชิดซ้ายตรงกับคำว่า "ลงนาม" */
+  .signs-grid .sign > div:nth-child(3)  { position: relative; left: 0.5cm; }
+  
     /* กรรมการ (ช่องที่ 5): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -1.2cm */
-  .signs-grid .sign:nth-child(5) > div:nth-child(n+2) { position: relative; left: -0.9cm; }
+
+  .signs-grid .sign:nth-child(2) > div:nth-child(n+3) { position: relative; left: 1.7cm; }
+
   @media screen {
     body { background: #e9e9e9; padding: 16px 0; }
     .page { background: #fff; width: 21cm; min-height: 29.7cm; margin: 0 auto 16px; padding: 2cm 1.5cm; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
