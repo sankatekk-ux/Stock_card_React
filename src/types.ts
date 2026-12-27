@@ -336,9 +336,11 @@ export type Page =
   | 'issues'
   | 'stock'
   | 'stockcard'
+  | 'purchase-plan'
   | 'monthly'
   | 'purchase-report'
   | 'issue-report'
+  | 'plan-compare'
   | 'users';
 
 export type ModalKind =

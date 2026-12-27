@@ -41,15 +41,17 @@ const nav: { key: Page; label: string; group: string; icon: typeof Package }[] =
   { key: 'issues', label: 'ใบเบิกจ่าย', group: 'จัดซื้อและคลัง', icon: ArrowDownLeft },
   { key: 'stock', label: 'ยอดคงคลัง / ยอดยกมา', group: 'จัดซื้อและคลัง', icon: Boxes },
   { key: 'stockcard', label: 'Stock Card', group: 'จัดซื้อและคลัง', icon: Activity },
+  { key: 'purchase-plan', label: 'แผนจัดซื้อ', group: 'จัดซื้อและคลัง', icon: ClipboardList },
   { key: 'monthly', label: 'รายงานประจำเดือน', group: 'รายงาน', icon: CalendarDays },
   { key: 'purchase-report', label: 'รายงานจัดซื้อ', group: 'รายงาน', icon: FileBarChart2 },
   { key: 'issue-report', label: 'เบิกจ่ายตามหน่วยงาน', group: 'รายงาน', icon: Building2 },
+  { key: 'plan-compare', label: 'เปรียบเทียบแผน-จัดซื้อ', group: 'รายงาน', icon: FileBarChart2 },
 ];
 // หน้าที่ผู้เยี่ยมชม (ยังไม่ login) เปิดได้
 const PUBLIC_PAGES: Page[] = [];
 // หน้าที่สิทธิ User เปิดได้ (Admin เปิดได้ทุกหน้า)
 const USER_PAGES: Page[] = ['issues', 'issue-report', 'stock'];
-const titles: Record<Page, string> = { overview: 'ภาพรวมคลังพัสดุ', supplies: 'รายการพัสดุและน้ำยา', vendors: 'บริษัทผู้ขาย', departments: 'หน่วยงานเบิก', staff: 'เจ้าหน้าที่', orders: 'ใบสั่งซื้อ', receipts: 'ใบรับเข้าคลัง', issues: 'ใบเบิกจ่าย', stock: 'ยอดคงคลังและยอดยกมา', stockcard: 'Stock Card', monthly: 'รายงานประจำเดือน', 'purchase-report': 'รายงานจัดซื้อ', 'issue-report': 'รายงานเบิกจ่ายแยกตามหน่วยงาน', users: 'จัดการผู้ใช้และสิทธิการใช้งาน' };
+const titles: Record<Page, string> = { overview: 'ภาพรวมคลังพัสดุ', supplies: 'รายการพัสดุและน้ำยา', vendors: 'บริษัทผู้ขาย', departments: 'หน่วยงานเบิก', staff: 'เจ้าหน้าที่', orders: 'ใบสั่งซื้อ', receipts: 'ใบรับเข้าคลัง', issues: 'ใบเบิกจ่าย', stock: 'ยอดคงคลังและยอดยกมา', stockcard: 'Stock Card',  'plan-compare': 'เปรียบเทียบแผน-จัดซื้อ',  'purchase-plan': 'แผนจัดซื้อ', monthly: 'รายงานประจำเดือน', 'purchase-report': 'รายงานจัดซื้อ', 'issue-report': 'รายงานเบิกจ่ายแยกตามหน่วยงาน', users: 'จัดการผู้ใช้และสิทธิการใช้งาน' };
 const today = () => new Date().toISOString().slice(0, 10);
 const addDateDays = (value: string, days: number) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); date.setDate(date.getDate() + Number(days || 0)); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); };
 const fiscalYearFor = (value: string) => { if (!value) return ''; const date = new Date(value + 'T12:00:00'); return String(date.getFullYear() + 543 + (date.getMonth() >= 9 ? 1 : 0)); };
@@ -1185,8 +1187,10 @@ function App() {
       {activePage === 'issues' && <DocumentTable page="issues" rows={filteredRows('app_issues')} onOpen={(row) => setPrintDoc({kind:'issue',row})} onPrint={() => window.print()} onIssueAction={issueAction} onIssueStatusAction={(action, row) => setIssueConfirmTarget({ action, row })} onEdit={(row)=>setEditingRecord({page:'issues',row})} onDelete={(row)=>void deleteRecord('issues',row)} auditLogs={data.app_audit_logs ?? []} onAuditNote={(row)=>setNoteTarget({page:'issues',row})} busy={busy}/>}
       {['supplies','vendors','departments','staff','orders','receipts','issues'].includes(activePage) && <AuditHistoryPanel entity={activePage} logs={data.app_audit_logs ?? []} ready={auditReady}/>}
       {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} auditLogs={data.app_audit_logs ?? []} />}
+      {activePage === 'purchase-plan' && <PurchasePlanView />}
       {activePage === 'monthly' && <MonthlyReport data={data as unknown as Record<string, Row[]>} />}
       {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines} receipts={data.app_receipts ?? []}/>}
+      {activePage === 'plan-compare' && <PlanCompareView receipts={data.app_receipts ?? []} receiptLines={data.app_receipt_lines ?? []} poLines={data.app_purchase_order_lines ?? []} items={data.app_items ?? []} />}
       {activePage === 'issue-report' && <IssueReport issues={data.app_issues ?? []} issueLines={data.app_issue_lines ?? []} movements={data.app_stock_movements ?? []} items={items} departments={data.app_departments ?? []} lots={data.app_lots ?? []}/>}
       </>}</div><footer className="app-footer"><span>LABSTOCK · ระบบจัดซื้อและคลังพัสดุ</span><span>บัญชีและสิทธิ์ควบคุมโดย Supabase</span></footer>
     </main>
@@ -1250,6 +1254,181 @@ function DocumentTable({ page, rows, onOpen, onPrintOrder, onPrintPurchase, onPr
   const toggleSort = (key:string) => setDocSort((prev)=>({key,dir:prev.key===key&&prev.dir==='asc'?'desc':'asc'}));
   const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase())).sort((a,b)=>{const c=sortValue(a,docSort.key).localeCompare(sortValue(b,docSort.key),'th',{numeric:true})||String(a.doc_no??'').localeCompare(String(b.doc_no??''),'th',{numeric:true});return docSort.dir==='asc'?c:-c;});
   return <article className="card data-card" data-page={page}><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table">{page==='receipts'&&<colgroup>{[7,8,11,19,10,9,10,26].map((w,i)=><col key={i} style={{width:`${w}%`}}/>)}</colgroup>}<thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];const style=k==='net_total'?{textAlign:'right' as const}:undefined;return sortableKeys[page].includes(k)?<th key={h} style={{...style,cursor:'pointer',userSelect:'none'}} title="คลิกเพื่อสลับการเรียงลำดับ" aria-sort={docSort.key===k?(docSort.dir==='asc'?'ascending':'descending'):'none'} onClick={()=>toggleSort(k)}>{h} {docSort.key===k?(docSort.dir==='asc'?'▲':'▼'):'↕'}</th>:<th key={h} style={style}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key==='period_month'?monthText(periodKey(row,page==='receipts'?row.received_on:row.issued_on)):key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintOrder?.(row)}><Printer size={14}/> พิมพ์ใบสั่งซื้อ</button><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='receipts'&&<button onClick={()=>onPrintRentalReceipt?.(row)}><Printer size={14}/> พิมพ์ตรวจรับเช่า</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<><button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button><button disabled={busy} onClick={()=>onIssueStatusAction?.('unapprove',row)}>ย้อนเป็นร่าง</button><button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('cancel',row)}>ยกเลิก</button></>}{page==='issues'&&row.status==='POSTED'&&<button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('reverse',row)}>กลับรายการ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'?'แก้ไขวันที่รับ เลขที่บิล และหมายเหตุ (รายการสินค้าแก้ไขไม่ได้)':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
+}
+
+/* ---------------- แผนจัดซื้อ ---------------- */
+const PLAN_QUARTERS = ['ไตรมาสที่ 1 (ต.ค.-ธ.ค.)', 'ไตรมาสที่ 2 (ม.ค.-มี.ค.)', 'ไตรมาสที่ 3 (เม.ย.-มิ.ย.)', 'ไตรมาสที่ 4 (ก.ค.-ก.ย.)', 'รวมทั้งสิ้น'];
+const PLAN_TOTAL = 5; // quarter = 5 คือแถว "รวมทั้งสิ้น"
+const baht = (v: unknown) => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function PurchasePlanView() {
+  const [plans, setPlans] = useState<Row[]>([]);
+  const [yearFilter, setYearFilter] = useState(fiscalYearFor(today()));
+  const [form, setForm] = useState<{ id?: string; fiscal_year: string; quarter: number; item_count: string; total_amount: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    const res = await supabase.from('purchase_plans').select('*').order('fiscal_year').order('quarter');
+    if (res.error) setMessage('โหลดแผนจัดซื้อไม่สำเร็จ: ' + res.error.message);
+    else setPlans((res.data ?? []) as unknown as Row[]);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const rowsOf = (fy: string) => plans.filter((p) => String(p.fiscal_year) === fy);
+  const quarterSum = (fy: string) => rowsOf(fy).filter((p) => Number(p.quarter) < PLAN_TOTAL).reduce((sum, p) => sum + Math.round(Number(p.total_amount) * 100), 0) / 100;
+  const visible = rowsOf(yearFilter);
+  const years = Array.from(new Set([yearFilter, fiscalYearFor(today()), String(Number(fiscalYearFor(today())) + 1), ...plans.map((p) => String(p.fiscal_year))])).sort();
+
+  const openNew = () => { setMessage(''); setForm({ fiscal_year: yearFilter, quarter: 1, item_count: '', total_amount: '' }); };
+  const changeQuarter = (quarter: number) => setForm((f) => f && ({ ...f, quarter, total_amount: quarter === PLAN_TOTAL ? quarterSum(f.fiscal_year).toFixed(2) : f.total_amount }));
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!form) return;
+    const payload = { fiscal_year: Number(form.fiscal_year), quarter: form.quarter, item_count: Number(form.item_count), total_amount: Number(form.total_amount) };
+    const duplicate = rowsOf(form.fiscal_year).find((p) => Number(p.quarter) === form.quarter && String(p.id) !== form.id);
+    if (duplicate) { setMessage(`มีแผน ${PLAN_QUARTERS[form.quarter - 1]} ปี ${form.fiscal_year} แล้ว กรุณากดแก้ไขรายการเดิม`); return; }
+    setSaving(true);
+    const res = form.id
+      ? await supabase.from('purchase_plans').update(payload).eq('id', form.id).select()
+      : await supabase.from('purchase_plans').insert(payload).select();
+    setSaving(false);
+    if (res.error || !res.data?.length) { setMessage('บันทึกไม่สำเร็จ: ' + (res.error?.message ?? 'ไม่มีสิทธิแก้ไขข้อมูล')); return; }
+    setYearFilter(form.fiscal_year); setForm(null); setMessage('');
+    await load();
+  };
+
+  const remove = async (row: Row) => {
+    if (!window.confirm(`ลบแผน ${PLAN_QUARTERS[Number(row.quarter) - 1]} ปี ${row.fiscal_year}?`)) return;
+    const res = await supabase.from('purchase_plans').delete().eq('id', String(row.id)).select();
+    if (res.error || !res.data?.length) setMessage('ลบไม่สำเร็จ: ' + (res.error?.message ?? 'ไม่มีสิทธิลบข้อมูล'));
+    else await load();
+  };
+
+  return <article className="card data-card">
+    <div className="card-heading"><div><h2>แผนจัดซื้อ</h2><p>บันทึกแผนรายไตรมาสตามปีงบประมาณ</p></div><button type="button" className="action-btn action-primary" onClick={openNew}><Plus size={14}/>สร้างแผนจัดซื้อ</button></div>
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0' }}>ปีงบประมาณ:
+      <select className="action-btn" value={yearFilter} onChange={(e) => setYearFilter(e.target.value)}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+    </div>
+    {message && <p role="alert" style={{ color: '#b42318' }}>{message}</p>}
+    {form && <form onSubmit={save} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', padding: 12, border: '1px solid #e2e8e4', borderRadius: 8, marginBottom: 12 }}>
+      <label>ปีงบประมาณ<br/><input className="action-btn" type="number" min="2500" max="2700" required value={form.fiscal_year} onChange={(e) => setForm({ ...form, fiscal_year: e.target.value, total_amount: form.quarter === PLAN_TOTAL ? quarterSum(e.target.value).toFixed(2) : form.total_amount })}/></label>
+      <label>ไตรมาส<br/><select className="action-btn" value={form.quarter} onChange={(e) => changeQuarter(Number(e.target.value))}>{PLAN_QUARTERS.map((q, i) => <option key={q} value={i + 1}>{q}</option>)}</select></label>
+      <label>จำนวนรายการ<br/><input className="action-btn" type="number" min="0" step="1" required value={form.item_count} onChange={(e) => setForm({ ...form, item_count: e.target.value })}/></label>
+      <label>ยอดซื้อทั้งหมด (บาท)<br/><input className="action-btn" type="number" min="0" step="0.01" required value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })}/></label>
+      <button type="submit" className="action-btn action-primary" disabled={saving}>{saving ? 'กำลังบันทึก…' : 'บันทึกแผน'}</button>
+      <button type="button" className="action-btn" onClick={() => { setForm(null); setMessage(''); }}>ยกเลิก</button>
+    </form>}
+    <div className="table-wrap"><table className="data-table">
+      <thead><tr><th>ปีงบประมาณ</th><th>ไตรมาส</th><th style={{ textAlign: 'right' }}>จำนวนรายการ</th><th style={{ textAlign: 'right' }}>ยอดซื้อทั้งหมด (บาท)</th><th>คำสั่ง</th></tr></thead>
+      <tbody>{visible.map((row) => { const isTotal = Number(row.quarter) === PLAN_TOTAL; const mismatch = isTotal && Math.abs(Number(row.total_amount) - quarterSum(yearFilter)) > 0.005;
+        return <tr key={String(row.id)} style={isTotal ? { fontWeight: 700 } : undefined}>
+          <td>{String(row.fiscal_year)}</td><td>{PLAN_QUARTERS[Number(row.quarter) - 1]}</td>
+          <td style={{ textAlign: 'right' }}>{Number(row.item_count).toLocaleString('th-TH')}</td>
+          <td style={{ textAlign: 'right' }}>{baht(row.total_amount)}{mismatch && <div style={{ color: '#b42318', fontSize: 12 }}>ผลรวม 4 ไตรมาส = {baht(quarterSum(yearFilter))}</div>}</td>
+          <td><button type="button" className="action-btn" onClick={() => { setMessage(''); setForm({ id: String(row.id), fiscal_year: String(row.fiscal_year), quarter: Number(row.quarter), item_count: String(row.item_count), total_amount: String(row.total_amount) }); }}><Pencil size={13}/>แก้ไข</button> <button type="button" className="action-btn" onClick={() => void remove(row)}><Trash2 size={13}/>ลบ</button></td>
+        </tr>; })}
+        {visible.length === 0 && <tr><td colSpan={5} className="empty-row">ยังไม่มีแผนจัดซื้อปี {yearFilter} กด “สร้างแผนจัดซื้อ” เพื่อเริ่มต้น</td></tr>}
+      </tbody>
+    </table></div>
+  </article>;
+}
+
+/* ---------------- เปรียบเทียบแผน-จัดซื้อจริง ---------------- */
+const ACTUAL_LABELS = ['จัดซื้อไตรมาส 1 (ตุลาคม-พฤศจิกายน-ธันวาคม)', 'จัดซื้อไตรมาส 2 (มกราคม-กุมภาพันธ์-มีนาคม)', 'จัดซื้อไตรมาส 3 (เมษายน-พฤษภาคม-มิถุนายน)', 'จัดซื้อไตรมาส 4 (กรกฎาคม-สิงหาคม-กันยายน)', 'จัดซื้อทั้งหมด'];
+
+function PlanCompareView({ receipts, receiptLines, poLines, items }: { receipts: Row[]; receiptLines: Row[]; poLines: Row[]; items: Row[] }) {
+  const [year, setYear] = useState(fiscalYearFor(today()));
+  const [plans, setPlans] = useState<Row[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    void supabase.from('purchase_plans').select('*').then((res) => {
+      if (res.error) setError('โหลดแผนจัดซื้อไม่สำเร็จ: ' + res.error.message);
+      else setPlans((res.data ?? []) as unknown as Row[]);
+    });
+  }, []);
+
+  // ยอดจริง: สูตรเดียวกับคอลัมน์ "รับเข้าจากซื้อทั้งหมด" ในรายงานประจำเดือน (ประเภท ซื้อ ทุกคลัง รวมจัดซื้อร่วม)
+  const actual = useMemo(() => {
+    const receiptById = new Map(receipts.map((r) => [String(r.id), r]));
+    const poPrice = new Map(poLines.map((l) => [`${l.purchase_order_id}|${l.item_id}`, Number(l.unit_price || 0)]));
+    const itemById = new Map(items.map((it) => [String(it.id), it]));
+    const buckets = Array.from({ length: 5 }, () => ({ items: new Set<string>(), amount: 0 }));
+    let noPrice = 0;
+    receiptLines.forEach((line) => {
+      const rec = receiptById.get(String(line.receipt_id));
+      if (!rec || !isPosted(rec) || receiptTypeOf(rec.receipt_type) !== 'ซื้อ') return;
+      const [y, m] = periodKey(rec, rec.receipt_date ?? rec.received_on ?? rec.doc_date).split('-').map(Number);
+      if (!y || !m || String(y + 543 + (m >= 10 ? 1 : 0)) !== year) return;
+      const qty = Number(line.accepted_qty ?? line.received_qty ?? line.quantity ?? 0);
+      if (!(qty > 0)) return;
+      const item = itemById.get(String(line.item_id));
+      // ลำดับราคา: ใบรับเข้า → ใบสั่งซื้อ → ราคาอ้างอิงของรายการ
+      const price = [line.unit_cost, line.unit_price, poPrice.get(`${rec.purchase_order_id}|${line.item_id}`), item?.reference_price, item?.standard_cost].map(Number).find((v) => v > 0) ?? 0;
+      if (!price) noPrice += 1;
+      [buckets[Math.floor(((m + 2) % 12) / 3)], buckets[4]].forEach((b) => { b.items.add(String(line.item_id)); b.amount += qty * price; });
+    });
+    return { buckets, noPrice };
+  }, [receipts, receiptLines, poLines, items, year]);
+
+  const yearPlans = plans.filter((p) => String(p.fiscal_year) === year);
+  const planOf = (q: number) => {
+    const saved = yearPlans.find((p) => Number(p.quarter) === q);
+    if (saved) return { count: Number(saved.item_count), amount: Number(saved.total_amount) };
+    const quarters = yearPlans.filter((p) => Number(p.quarter) < PLAN_TOTAL);
+    return q === PLAN_TOTAL && quarters.length ? { count: null, amount: quarters.reduce((sum, p) => sum + Number(p.total_amount), 0) } : null;
+  };
+
+  const analyse = (index: number) => {
+    const plan = planOf(index + 1);
+    const real = actual.buckets[index];
+    if (!plan) return 'ยังไม่มีแผน';
+    if (!real.items.size) return 'ยังไม่มีการรับเข้า';
+    const diff = Math.round((real.amount - plan.amount) * 100) / 100;
+    const amountText = diff === 0 ? 'ยอดซื้อตรงตามแผน' : `${diff > 0 ? 'สูง' : 'ต่ำ'}กว่าแผน ${baht(Math.abs(diff))} บาท`;
+    const percent = plan.amount > 0 ? ` (ซื้อจริง ${(real.amount / plan.amount * 100).toFixed(2)}% ของแผน)` : '';
+    const countDiff = plan.count === null ? 0 : real.items.size - plan.count;
+    return amountText + percent + (countDiff ? `, รายการ${countDiff > 0 ? 'มาก' : 'น้อย'}กว่าแผน ${Math.abs(countDiff)}` : '');
+  };
+
+  // พิมพ์เฉพาะตาราง (A4 แนวนอน) พร้อมสีหัวตาราง
+  const printTable = () => {
+    const table = document.getElementById('plan-compare-table');
+    if (!table) return;
+    printHtmlInFrame(`<!doctype html><html lang="th"><head><meta charset="utf-8"/><title>เปรียบเทียบแผน-จัดซื้อจริง ปี ${year}</title><style>
+      @page { size: A4 landscape; margin: 10mm; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { font-family: 'Sarabun', 'TH Sarabun New', Tahoma, sans-serif; font-size: 12px; }
+      h2 { text-align: center; font-size: 17px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #555; padding: 6px 8px; text-align: left; }
+      th { background: #0f4c3a; color: #fff; }
+      </style></head><body><h2>เปรียบเทียบ แผน-จัดซื้อจริง ปีงบประมาณ ${year} (ประเภทการซื้อ: ซื้อ)</h2>${table.outerHTML}</body></html>`);
+  };
+
+  const currentFy = Number(fiscalYearFor(today()));
+  const years = Array.from(new Set([year, ...[-2, -1, 0, 1].map((d) => String(currentFy + d)), ...plans.map((p) => String(p.fiscal_year))])).sort();
+  const right = { textAlign: 'right' as const };
+
+  return <article className="card data-card">
+    <div className="card-heading"><div><h2>เปรียบเทียบ แผน-จัดซื้อจริง ปี {year}</h2><p>ยอดจัดซื้อจริงคำนวณจากใบรับเข้าที่ลงคลังแล้ว</p></div><button type="button" className="action-btn" onClick={printTable}><Printer size={14}/>พิมพ์</button></div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '10px 0' }}>
+      <label>ปีงบประมาณ: <select className="action-btn" value={year} onChange={(e) => setYear(e.target.value)}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+      <span style={{ alignSelf: 'center' }}>ประเภทการซื้อ: ซื้อ</span>
+    </div>
+    {error && <p role="alert" style={{ color: '#b42318' }}>{error}</p>}
+    {actual.noPrice > 0 && <p role="alert" style={{ color: '#b42318' }}>มีรายการรับเข้า {actual.noPrice} บรรทัดที่ไม่พบราคา ยอดซื้อจริงอาจต่ำกว่าความเป็นจริง</p>}
+    <div className="table-wrap"><table id="plan-compare-table" className="data-table">
+      <thead><tr>{['ปีงบประมาณ', 'ไตรมาส', 'จำนวนรายการทั้งหมด', 'รวมซื้อทั้งหมด (บาท)', 'ผลวิเคราะห์'].map((h, i) => <th key={h} style={{ background: '#0f4c3a', color: '#fff', textAlign: i === 2 || i === 3 ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
+      <tbody>{ACTUAL_LABELS.flatMap((label, i) => { const plan = planOf(i + 1); const real = actual.buckets[i]; const bold = i === 4 ? { fontWeight: 700 } : undefined;
+        return [
+          <tr key={`plan-${i}`} style={bold}><td>{year}</td><td>{PLAN_QUARTERS[i]}</td><td style={right}>{plan?.count?.toLocaleString('th-TH') ?? '—'}</td><td style={right}>{plan ? baht(plan.amount) : '—'}</td><td></td></tr>,
+          <tr key={`real-${i}`} style={{ ...bold, background: '#f3f8f5' }}><td>{year}</td><td>{label}</td><td style={right}>{real.items.size.toLocaleString('th-TH')}</td><td style={right}>{baht(real.amount)}</td><td style={{ whiteSpace: 'normal', minWidth: 220 }}>{analyse(i)}</td></tr>,
+        ]; })}</tbody>
+    </table></div>
+  </article>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
