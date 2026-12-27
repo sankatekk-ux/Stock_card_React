@@ -416,7 +416,7 @@ function buildHtml(a: BuildArgs): string {
 
   const sign = (p: Person, role = '', extra = '') => `
     <div class="sign">
-      <div>(ลงชื่อ)............................................${esc(role)}</div>
+      <div>(ลงชื่อ)...................................${esc(role)}</div>
       <div>(${esc(p.name)})</div>
       <div>${esc(p.position)}</div>
       ${extra ? `<div>${esc(extra)}</div>` : ''}
@@ -549,6 +549,14 @@ function buildHtml(a: BuildArgs): string {
   .approve { margin-top: 18pt; margin-left: 40%; page-break-inside: avoid; break-inside: avoid; }
   .approve > div:first-child { margin-bottom: -10pt; }
   .signs-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12pt; }
+    /* หัวหน้า (ช่องที่ 1): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -2.3cm */
+  .signs-grid .sign:nth-child(1) > div:nth-child(n+2) { position: relative; left: -0.9cm; }
+  /* ประธานกรรมการ (ช่องที่ 3): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -2.3cm */
+  .signs-grid .sign:nth-child(3) > div:nth-child(n+2) { position: relative; left: -1.8cm; }
+  /* กรรมการ (ช่องที่ 4): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -1.2cm */
+  .signs-grid .sign:nth-child(4) > div:nth-child(n+2) { position: relative; left: -1.2cm; }
+    /* กรรมการ (ช่องที่ 5): เลื่อนชื่อและตำแหน่งไปทางซ้าย ปรับระยะได้ที่ค่า -1.2cm */
+  .signs-grid .sign:nth-child(5) > div:nth-child(n+2) { position: relative; left: -0.9cm; }
   @media screen {
     body { background: #e9e9e9; padding: 16px 0; }
     .page { background: #fff; width: 21cm; min-height: 29.7cm; margin: 0 auto 16px; padding: 2cm 1.5cm; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
