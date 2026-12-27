@@ -1420,6 +1420,7 @@ function PlanCompareView({ receipts, receiptLines, poLines, items }: { receipts:
     </div>
     {error && <p role="alert" style={{ color: '#b42318' }}>{error}</p>}
     {actual.noPrice > 0 && <p role="alert" style={{ color: '#b42318' }}>มีรายการรับเข้า {actual.noPrice} บรรทัดที่ไม่พบราคา ยอดซื้อจริงอาจต่ำกว่าความเป็นจริง</p>}
+    <PlanDashboard plan={[1, 2, 3, 4, 5].map((q) => planOf(q)?.amount ?? null)} actual={actual.buckets.map((b) => b.amount)} />
     <div className="table-wrap"><table id="plan-compare-table" className="data-table">
       <thead><tr>{['ปีงบประมาณ', 'ไตรมาส', 'จำนวนรายการทั้งหมด', 'รวมซื้อทั้งหมด (บาท)', 'ผลวิเคราะห์'].map((h, i) => <th key={h} style={{ background: '#0f4c3a', color: '#fff', textAlign: i === 2 || i === 3 ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
       <tbody>{ACTUAL_LABELS.flatMap((label, i) => { const plan = planOf(i + 1); const real = actual.buckets[i]; const bold = i === 4 ? { fontWeight: 700 } : undefined;
@@ -1429,6 +1430,48 @@ function PlanCompareView({ receipts, receiptLines, poLines, items }: { receipts:
         ]; })}</tbody>
     </table></div>
   </article>;
+}
+
+function PlanDashboard({ plan, actual }: { plan: (number | null)[]; actual: number[] }) {
+  // ลำดับ 0-3 = ไตรมาส 1-4, ลำดับ 4 = ทั้งปี
+  const yearPlan = plan[4];
+  const yearActual = actual[4];
+  const used = yearPlan ? yearActual / yearPlan * 100 : null;
+  const left = yearPlan === null ? null : yearPlan - yearActual;
+  const max = Math.max(1, ...plan.slice(0, 4).map((v) => v ?? 0), ...actual.slice(0, 4));
+  const cards = [
+    { label: 'แผนจัดซื้อทั้งปี', value: yearPlan === null ? '—' : baht(yearPlan), unit: 'บาท', bg: 'linear-gradient(135deg,#0f4c3a,#1d7a5f)' },
+    { label: 'ซื้อจริงสะสม', value: baht(yearActual), unit: 'บาท', bg: 'linear-gradient(135deg,#1e3a8a,#3b6fd4)' },
+    { label: left !== null && left < 0 ? 'ซื้อเกินแผน' : 'คงเหลือตามแผน', value: left === null ? '—' : baht(Math.abs(left)), unit: 'บาท', bg: left !== null && left < 0 ? 'linear-gradient(135deg,#991b1b,#dc4a4a)' : 'linear-gradient(135deg,#92580a,#d18b1f)' },
+    { label: 'ใช้ไปของแผนทั้งปี', value: used === null ? '—' : used.toFixed(2) + '%', unit: '', bg: 'linear-gradient(135deg,#4c1d95,#7c4ddb)' },
+  ];
+  const bar = (value: number, color: string, title: string) => <div title={`${title} ${baht(value)} บาท`} style={{ width: 34, height: `${value / max * 100}%`, background: color, borderRadius: '6px 6px 0 0' }} />;
+
+  return <div style={{ marginBottom: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12 }}>
+      {cards.map((c) => <div key={c.label} style={{ background: c.bg, color: '#fff', borderRadius: 14, padding: '14px 18px', boxShadow: '0 6px 16px rgba(0,0,0,.12)' }}>
+        <div style={{ fontSize: 13, opacity: .9 }}>{c.label}</div>
+        <div style={{ fontSize: 24, fontWeight: 700 }}>{c.value}</div>
+        <div style={{ fontSize: 12, opacity: .8 }}>{c.unit || '\u00a0'}</div>
+      </div>)}
+    </div>
+    <div style={{ marginTop: 12, border: '1px solid #e2e8e4', borderRadius: 14, padding: 16 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, fontWeight: 700 }}>
+        <span>แผน vs ซื้อจริง รายไตรมาส</span>
+        <span style={{ fontSize: 12 }}><span style={{ color: '#9cc9b8' }}>■</span> แผน&nbsp;&nbsp;<span style={{ color: '#0f4c3a' }}>■</span> ซื้อจริง&nbsp;&nbsp;<span style={{ color: '#dc4a4a' }}>■</span> ซื้อจริงเกินแผน</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginTop: 12 }}>
+        {[0, 1, 2, 3].map((i) => { const p = plan[i]; const over = p !== null && actual[i] > p;
+          return <div key={i} style={{ textAlign: 'center' }}>
+            <div style={{ height: 180, display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 6, borderBottom: '2px solid #e2e8e4' }}>
+              {bar(p ?? 0, '#9cc9b8', 'แผน')}{bar(actual[i], over ? '#dc4a4a' : '#0f4c3a', 'ซื้อจริง')}
+            </div>
+            <div style={{ fontWeight: 700, marginTop: 6 }}>ไตรมาส {i + 1}</div>
+            <div style={{ fontSize: 12, color: over ? '#b42318' : '#4b5b55' }}>{actual[i] === 0 ? 'ยังไม่มีการรับเข้า' : p ? `${(actual[i] / p * 100).toFixed(1)}% ของแผน` : 'ยังไม่มีแผน'}</div>
+          </div>; })}
+      </div>
+    </div>
+  </div>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
