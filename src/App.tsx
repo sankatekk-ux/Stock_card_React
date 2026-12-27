@@ -802,10 +802,19 @@ function App() {
     .ir-table tbody tr:hover{background:#e9f4f0}
     .ir-table .num{text-align:right;font-variant-numeric:tabular-nums}
     .monthly-table .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-    .purchase-table{min-width:1600px;font-size:14px}
-    .purchase-table th{white-space:normal;line-height:1.35;vertical-align:middle}
-    .purchase-table td{vertical-align:top}
-    .purchase-table td.wrap{white-space:normal;min-width:110px}
+    .page-content:has(.purchase-report-panel){width:100%;max-width:none;padding-left:12px;padding-right:12px}
+.page-content:has([data-page="receipts"]){width:100%;max-width:none;padding-left:12px;padding-right:12px}
+[data-page="receipts"] .data-table.doc-table{width:100%;min-width:0;table-layout:fixed}
+[data-page="receipts"] .data-table.doc-table th,[data-page="receipts"] .data-table.doc-table td{width:auto;min-width:0;padding:8px 6px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+[data-page="receipts"] .doc-action-group{display:flex;flex-wrap:wrap;gap:4px}
+@media(max-width:900px){[data-page="receipts"] .data-table.doc-table{min-width:900px}}
+.purchase-report-panel{padding:14px}
+.monthly-table.purchase-table{width:100%;min-width:0;table-layout:fixed}
+.monthly-table.purchase-table th,.monthly-table.purchase-table td{padding:6px 4px;font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.monthly-table.purchase-table th{font-size:11.5px;text-align:center;vertical-align:middle;overflow-wrap:break-word}
+.monthly-table.purchase-table td.num{white-space:nowrap;overflow-wrap:normal}
+@media(max-width:900px){.monthly-table.purchase-table{min-width:1000px}}
+@media print{.monthly-table.purchase-table{min-width:0}.monthly-table.purchase-table th,.monthly-table.purchase-table td{font-size:8px;padding:3px 2px}}
     .audit-note{white-space:normal;max-width:300px;margin-top:4px;padding:4px 8px;border-radius:8px;background:#fff4e5;border:1px solid #f3d9a8;color:#7a4e00;font-size:12.5px;line-height:1.4;display:block}
     .audit-note small{color:#9a7a3a}
     .audit-add{margin-top:4px;border:1px dashed #d8b46a!important;background:#fffaf0!important;color:#8a5a00!important;border-radius:8px;padding:3px 8px!important;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
@@ -1177,7 +1186,7 @@ function App() {
       {['supplies','vendors','departments','staff','orders','receipts','issues'].includes(activePage) && <AuditHistoryPanel entity={activePage} logs={data.app_audit_logs ?? []} ready={auditReady}/>}
       {activePage === 'stockcard' && <StockCardView movements={data.app_stock_movements ?? []} items={items} receipts={data.app_receipts ?? []} issues={data.app_issues ?? []} uoms={data.app_uoms ?? []} auditLogs={data.app_audit_logs ?? []} />}
       {activePage === 'monthly' && <MonthlyReport data={data as unknown as Record<string, Row[]>} />}
-      {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines}/>}
+      {activePage === 'purchase-report' && <PurchaseReport orders={filteredRows('app_purchase_orders')} vendors={data.app_vendors ?? []} items={items} groups={data.app_item_groups ?? []} lines={purchaseLines} receipts={data.app_receipts ?? []}/>}
       {activePage === 'issue-report' && <IssueReport issues={data.app_issues ?? []} issueLines={data.app_issue_lines ?? []} movements={data.app_stock_movements ?? []} items={items} departments={data.app_departments ?? []} lots={data.app_lots ?? []}/>}
       </>}</div><footer className="app-footer"><span>LABSTOCK · ระบบจัดซื้อและคลังพัสดุ</span><span>บัญชีและสิทธิ์ควบคุมโดย Supabase</span></footer>
     </main>
@@ -1228,16 +1237,19 @@ function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { pag
 
 function DocumentTable({ page, rows, onOpen, onPrintOrder, onPrintPurchase, onPrintBundle, onPrintBundleV2, onPrintReceipt, onPrintRentalReceipt, onPrint, onIssueAction, onIssueStatusAction, onEdit, onDelete, auditLogs, onAuditNote, busy=false }: { auditLogs?:Row[]; onAuditNote?:(row:Row)=>void; page:'orders'|'receipts'|'issues'; rows:Row[]; onOpen:(row:Row)=>void; onPrintOrder?:(row:Row)=>void; onPrintPurchase?:(row:Row)=>void; onPrintBundle?:(row:Row)=>void; onPrintBundleV2?:(row:Row)=>void; onPrintReceipt?:(row:Row)=>void; onPrintRentalReceipt?:(row:Row)=>void; onPrint:()=>void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; onIssueAction?:(action:'approve'|'post',id:string)=>void; onIssueStatusAction?:(action:'unapprove'|'cancel'|'reverse',row:Row)=>void; busy?:boolean }){
   const fields: Record<typeof page,{keys:string[];headers:string[]}> = { orders:{keys:['doc_no','vendor_name','ordered_on','net_total','status'],headers:['เลขที่ใบสั่งซื้อ','ผู้ขาย','วันที่','ยอดเงินรวม','สถานะ']}, receipts:{
-  keys:['receipt_type_label','po_doc_no','vendor_name','net_total','received_on','status'],
-  headers:['ประเภทการรับ','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','ยอดรวม','วันที่รับ','สถานะ']
+  keys:['receipt_type_label','period_month','po_doc_no','vendor_name','net_total','received_on','status'],
+  headers:['ประเภทการรับ','เดือน','เลขที่ใบสั่งซื้อ','ผู้ขาย/อ้างอิง','ยอดรวม','วันที่รับ','สถานะ']
 }
 
 , issues:{keys:['doc_no','period_month','issued_on','department_name','requester_name','net_total','status'],headers:['เลขที่ใบเบิก','เดือน *','วันที่','หน่วยงาน','ผู้ขอเบิก','ยอดสุทธิ','สถานะ']} };
   const statusLabel=(value:string)=>({DRAFT:'ร่าง',APPROVED:'อนุมัติแล้ว',POSTED:'ลงรายการแล้ว',CANCELLED:'ยกเลิก',REVERSED:'กลับรายการ'} as Record<string,string>)[value]??value;
   const [tableQuery, setTableQuery] = useState('');
-  const [docSort, setDocSort] = useState<'asc'|'desc'>('desc');
-  const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase())).sort((a,b)=>{const c=String(a.doc_no??'').localeCompare(String(b.doc_no??''),'th',{numeric:true});return docSort==='asc'?c:-c;});
-  return <article className="card data-card"><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table"><thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];return k==='doc_no'?<th key={h} style={{cursor:'pointer',userSelect:'none'}} title="คลิกเพื่อสลับการเรียงลำดับ" onClick={()=>setDocSort(docSort==='asc'?'desc':'asc')}>{h} {docSort==='asc'?'▲':'▼'}</th>:<th key={h} style={k==='net_total'?{textAlign:'right'}:undefined}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key==='period_month'?monthText(periodKey(row,row.issued_on)):key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintOrder?.(row)}><Printer size={14}/> พิมพ์ใบสั่งซื้อ</button><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='receipts'&&<button onClick={()=>onPrintRentalReceipt?.(row)}><Printer size={14}/> พิมพ์ตรวจรับเช่า</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<><button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button><button disabled={busy} onClick={()=>onIssueStatusAction?.('unapprove',row)}>ย้อนเป็นร่าง</button><button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('cancel',row)}>ยกเลิก</button></>}{page==='issues'&&row.status==='POSTED'&&<button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('reverse',row)}>กลับรายการ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'?'แก้ไขวันที่รับ เลขที่บิล และหมายเหตุ (รายการสินค้าแก้ไขไม่ได้)':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
+  const [docSort, setDocSort] = useState<{key:string;dir:'asc'|'desc'}>({key:'doc_no',dir:'desc'});
+  const sortableKeys: Record<typeof page,string[]> = { orders:['doc_no','ordered_on'], receipts:['receipt_type_label','period_month','po_doc_no','received_on'], issues:['doc_no'] };
+  const sortValue = (r:Row,key:string) => key==='period_month' ? periodKey(r,page==='receipts'?r.received_on:r.issued_on) : String(r[key]??'');
+  const toggleSort = (key:string) => setDocSort((prev)=>({key,dir:prev.key===key&&prev.dir==='asc'?'desc':'asc'}));
+  const visibleRows = rows.filter((r)=>JSON.stringify(r).toLowerCase().includes(tableQuery.toLowerCase())).sort((a,b)=>{const c=sortValue(a,docSort.key).localeCompare(sortValue(b,docSort.key),'th',{numeric:true})||String(a.doc_no??'').localeCompare(String(b.doc_no??''),'th',{numeric:true});return docSort.dir==='asc'?c:-c;});
+  return <article className="card data-card" data-page={page}><div className="card-heading"><div><div className="section-kicker">ทะเบียนเอกสาร</div><h2>{titles[page]}</h2><p>{page==='issues'?'ใบเบิกสร้างเป็นร่าง ไม่ตัดยอดจนกดจ่ายของ':'เลือกพิมพ์เอกสาร หรือบันทึก PDF จากหน้าต่างพิมพ์'}</p></div><button className="action-btn" onClick={onPrint}><Printer size={14}/>พิมพ์รายการ</button></div><div className="table-toolbar supplies-toolbar" style={{marginTop:10,marginBottom:8}}><span className="supplies-toolbar-label">ค้นหา:</span><input className="supplies-toolbar-input" placeholder={`ค้นหา${titles[page]}...`} value={tableQuery} onChange={(e)=>setTableQuery(e.target.value)}/></div><div className="table-wrap"><table className="data-table doc-table">{page==='receipts'&&<colgroup>{[7,8,11,19,10,9,10,26].map((w,i)=><col key={i} style={{width:`${w}%`}}/>)}</colgroup>}<thead><tr>{fields[page].headers.map((h,idx)=>{const k=fields[page].keys[idx];const style=k==='net_total'?{textAlign:'right' as const}:undefined;return sortableKeys[page].includes(k)?<th key={h} style={{...style,cursor:'pointer',userSelect:'none'}} title="คลิกเพื่อสลับการเรียงลำดับ" aria-sort={docSort.key===k?(docSort.dir==='asc'?'ascending':'descending'):'none'} onClick={()=>toggleSort(k)}>{h} {docSort.key===k?(docSort.dir==='asc'?'▲':'▼'):'↕'}</th>:<th key={h} style={style}>{h}</th>;})}<th>คำสั่ง</th></tr></thead><tbody>{visibleRows.map((row,i)=><tr key={row.id??i}>{fields[page].keys.map((key)=>{const isFlex=key==='department_name'||key==='requester_name'||key==='vendor_name';return <td key={key} className={isFlex?'doc-col-flex':'doc-col-fit'} style={key==='net_total'?{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:600}:undefined}>{key==='period_month'?monthText(periodKey(row,page==='receipts'?row.received_on:row.issued_on)):key.endsWith('_on')||key.endsWith('_date')?dateText(row[key]):key==='net_total'?money(row[key]):key==='status'?<>{statusLabel(String(row[key]??''))}<AuditNote logs={auditLogs} entity={page} row={row} onAdd={onAuditNote}/></>:row[key]??'—'}</td>;})}<td className="doc-col-actions"><div className="doc-action-group"><button onClick={()=>onOpen(row)}><FileText size={14}/> {page==='issues'?'เปิด / พิมพ์':'เปิด'}</button>{page==='orders'&&<><button onClick={()=>onPrintOrder?.(row)}><Printer size={14}/> พิมพ์ใบสั่งซื้อ</button><button onClick={()=>onPrintPurchase?.(row)}><Printer size={14}/> พิมพ์แบบจัดจ้าง</button><button onClick={()=>onPrintBundle?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อ</button><button onClick={()=>onPrintBundleV2?.(row)}><Printer size={14}/> พิมพ์ใบจัดซื้อVer2</button></>}{page==='receipts'&&<button onClick={()=>onPrintReceipt?.(row)}><Printer size={14}/> พิมพ์ใบตรวจรับ</button>}{page==='receipts'&&<button onClick={()=>onPrintRentalReceipt?.(row)}><Printer size={14}/> พิมพ์ตรวจรับเช่า</button>}{page==='issues'&&row.status==='DRAFT'&&<button disabled={busy} onClick={()=>onIssueAction?.('approve',String(row.id))}>อนุมัติ</button>}{page==='issues'&&row.status==='APPROVED'&&<><button disabled={busy} onClick={()=>onIssueAction?.('post',String(row.id))}>จ่ายของ</button><button disabled={busy} onClick={()=>onIssueStatusAction?.('unapprove',row)}>ย้อนเป็นร่าง</button><button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('cancel',row)}>ยกเลิก</button></>}{page==='issues'&&row.status==='POSTED'&&<button disabled={busy} className="danger-action" onClick={()=>onIssueStatusAction?.('reverse',row)}>กลับรายการ</button>}<button disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))} title={page==='issues'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.status!=='DRAFT'?'แก้ไขได้เฉพาะฉบับร่าง':page==='orders'&&row.has_receipts?'ใบสั่งซื้อที่มีใบรับเข้าเชื่อมโยงแก้ไขไม่ได้':page==='receipts'?'แก้ไขวันที่รับ เลขที่บิล และหมายเหตุ (รายการสินค้าแก้ไขไม่ได้)':''} onClick={()=>onEdit(row)}><Pencil size={13}/>แก้ไข</button><button className="danger-action" disabled={busy||(page==='issues'&&row.status!=='DRAFT')||(page==='orders'&&(row.status!=='DRAFT'||row.has_receipts))||(page==='receipts'&&row.status==='POSTED')} title={page==='orders'&&row.has_receipts?'ใบสั่งซื้อมีใบรับเข้าที่เชื่อมโยงแล้ว':page==='receipts'&&row.status==='POSTED'?'เอกสารรับเข้าที่ลงคลังแล้วลบไม่ได้':page==='issues'&&row.status!=='DRAFT'?'ลบได้เฉพาะฉบับร่าง':''} onClick={()=>onDelete(row)}><Trash2 size={13}/>ลบ</button></div></td></tr>)}{visibleRows.length===0&&<tr><td colSpan={fields[page].headers.length+1} className="empty-row">ยังไม่มีเอกสารที่ตรงกับคำค้นหา</td></tr>}</tbody></table></div><div className="table-pagination"><span>{visibleRows.length} เอกสาร</span></div></article>;
 }
 
 /* ---------------- Stock Card print helpers ---------------- */
@@ -2343,7 +2355,7 @@ function MonthlyReport({ data }: { data: Record<string, Row[]> }) {
 
 const THAI_MONTHS = ['ตุลาคม','พฤศจิกายน','ธันวาคม','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน'];
 
-function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[]; vendors:Row[]; items:Row[]; groups:Row[]; lines:Row[] }) {
+function PurchaseReport({ orders, vendors, items, groups, lines, receipts }: { orders:Row[]; vendors:Row[]; items:Row[]; groups:Row[]; lines:Row[]; receipts:Row[] }) {
   void groups;
   const currentFy = Number(fiscalYearFor(today()));
   const years: number[] = [];
@@ -2389,12 +2401,18 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
 
     const rows: Row[] = [];
     okOrders.forEach((o) => {
+      // ประเภทการรับ (ซื้อ/จ้าง/เช่า) จากใบรับเข้าที่อ้างถึงใบสั่งซื้อนี้
+      const receiptType = [...new Set(receipts
+        .filter((r) => String(r.status ?? '').toUpperCase() !== 'CANCELLED' &&
+          (String(r.purchase_order_id ?? '') === String(o.id) || String(r.po_doc_no ?? '') === String(o.doc_no)))
+        .map((r) => String(r.receipt_type_label)))].join(', ') || '—';
       lines.filter((l) => String(l.purchase_order_id) === String(o.id) && (!applied.itemId || String(l.item_id) === applied.itemId))
         .forEach((l) => {
           const item = itemById.get(String(l.item_id));
           const vendorName = vendorById.get(String(o.vendor_id))?.name ?? o.vendor_name ?? '—';
           const price = Number(l.pack_qty ?? l.quantity ?? 0) * Number(l.unit_price || 0);
           rows.push({
+            receiptType,
             month: shortMonthLabel(o.order_date),
             work: String(item?.name ?? '—'),
             budget: poTotal.get(String(o.id)) ?? 0,
@@ -2410,10 +2428,11 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
         });
     });
     return { rows, total: rows.reduce((s, r) => s + r.price, 0) };
-  }, [applied, orders, lines, items, vendors]);
+  }, [applied, orders, lines, items, vendors, receipts]);
 
   const headers = [
     'ลำดับที่',
+    'ประเภทการรับ',
     'เดือน',
     'รายการที่จัดซื้อหรือจัดจ้าง',
     'วงเงินที่จัดซื้อหรือจัดจ้าง (บาท)',
@@ -2430,7 +2449,7 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
   const exportExcel = () => {
     const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const body = report.rows.map((r, i) =>
-      `<tr><td>${i + 1}</td><td>${esc(r.month)}</td><td>${esc(r.work)}</td><td>${fixPrice(r.budget)}</td><td>${fixPrice(r.price)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${fixPrice(r.offered)}</td><td>${esc(r.winner)}</td><td>${fixPrice(r.agreed)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
+      `<tr><td>${i + 1}</td><td>${esc(r.receiptType)}</td><td>${esc(r.month)}</td><td>${esc(r.work)}</td><td>${fixPrice(r.budget)}</td><td>${fixPrice(r.price)}</td><td>${esc(r.method)}</td><td>${esc(r.bidder)}</td><td>${fixPrice(r.offered)}</td><td>${esc(r.winner)}</td><td>${fixPrice(r.agreed)}</td><td>${esc(r.reason)}</td><td>${esc(r.contract)}</td></tr>`).join('');
     const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`;
     const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -2440,7 +2459,7 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
   };
 
   return (
-    <section className="monthly-panel">
+    <section className="monthly-panel purchase-report-panel">
       <div className="monthly-filter-grid no-print">
         <div className="monthly-field">
           <label className="monthly-label" htmlFor="prFy">ปีงบประมาณ พ.ศ.</label>
@@ -2480,6 +2499,7 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
 
       <div className="monthly-table-wrap">
         <table className="monthly-table purchase-table">
+          <colgroup>{[3.5, 5, 5.5, 13, 8.5, 7.5, 7, 9.5, 7.5, 9.5, 7.5, 7, 9].map((w, i) => <col key={i} style={{ width: `${w}%` }}/>)}</colgroup>
           <thead>
             <tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr>
           </thead>
@@ -2487,7 +2507,8 @@ function PurchaseReport({ orders, vendors, items, groups, lines }: { orders:Row[
             {report.rows.map((r, i) => (
               <tr key={i}>
                 <td className="num">{i + 1}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{r.month}</td>
+                <td>{r.receiptType}</td>
+                <td>{r.month}</td>
                 <td className="wrap">{r.work}</td>
                 <td className="num">{money(r.budget)}</td>
                 <td className="num">{money(r.price)}</td>
