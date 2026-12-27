@@ -410,10 +410,8 @@ function buildHtml(a: BuildArgs): string {
           <td class="c">${l.no}</td><td>${esc(l.name)}</td><td class="c">${esc(ct.unit)}</td>
           <td class="r">${qtyFmt(l.qty)}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.total)}</td>
         </tr>`).join('')}
-      </tbody>
-      <tfoot>
         <tr><td colspan="5" class="b">รวมเป็นเงินทั้งสิ้น (${totalText})</td><td class="r b">${total}</td></tr>
-      </tfoot>
+      </tbody>
     </table>`;
 
   const sign = (p: Person, role = '', extra = '') => `
