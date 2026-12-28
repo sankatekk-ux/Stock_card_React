@@ -80,6 +80,21 @@ function App() {
   const auth = useContext(AuthContext);
   const [page, setPage] = useState<Page>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
+    // ↓↓↓ วางเพิ่มตรงนี้ ↓↓↓
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    const mq = window.matchMedia('(min-width: 901px)');
+    const onMq = () => { if (mq.matches) setMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    mq.addEventListener('change', onMq);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      mq.removeEventListener('change', onMq);
+      document.body.style.overflow = '';
+    };
+  }, [menuOpen]);
   const [modal, setModal] = useState<ModalKind>(null);
   const [editingRecord,setEditingRecord]=useState<EditingRecord | null>(null);
   const [query, setQuery] = useState('');
@@ -830,6 +845,7 @@ function App() {
 [data-page="orders"] .data-table.doc-table td.doc-col-actions button.act-p4{background:#0f766e14;border:1px solid #0f766e66;color:#0f766e;border-radius:7px;padding:4px 9px;font-weight:600}
 .po-edit-table td input[type="number"]{font-size:15px!important;font-variant-numeric:tabular-nums}
 .menu-toggle,.mobile-scrim{display:none}
+
 @media screen and (max-width:768px){
   .menu-toggle{display:grid;place-items:center;flex:none;width:40px;height:40px;margin-right:8px;font-size:20px;background:#fff;border:1px solid #dce4df;border-radius:9px;color:#174f3d;cursor:pointer}
   .mobile-scrim{display:block;position:fixed;inset:0;border:0;background:rgba(15,23,42,.45);z-index:90}
@@ -976,43 +992,16 @@ function App() {
         /* ===== หน้ายอดคงคลัง: จัดความกว้างคอลัมน์ ===== */
     .stock-list-table{table-layout:fixed;width:100%}
 
-    /* รหัส */
-    .stock-list-table th:nth-child(1),
-    .stock-list-table td:nth-child(1){width:130px}
-
-    /* รายการพัสดุ: ใช้พื้นที่ที่เหลือทั้งหมด และขึ้นบรรทัดใหม่ได้ */
-    .stock-list-table th:nth-child(2),
-    .stock-list-table td:nth-child(2){
-      width:auto;
-      white-space:normal!important;
-      word-break:break-word;
-      overflow-wrap:anywhere;
-      line-height:1.45;
-    }
-
-    /* คลัง */
-    .stock-list-table th:nth-child(3),
-    .stock-list-table td:nth-child(3){width:120px;white-space:normal}
-
-    /* คงเหลือ / จอง / พร้อมจ่าย: ชิดขวาให้อ่านตัวเลขง่าย */
-    .stock-list-table th:nth-child(4),
-    .stock-list-table td:nth-child(4),
-    .stock-list-table th:nth-child(5),
-    .stock-list-table td:nth-child(5),
-    .stock-list-table th:nth-child(6),
-    .stock-list-table td:nth-child(6){
-      width:95px;
-      text-align:right;
-      white-space:nowrap;
-    }
-
-    /* หน่วย */
-    .stock-list-table th:nth-child(7),
-    .stock-list-table td:nth-child(7){width:80px;text-align:center}
-
-    /* ปรับปรุง (วันที่) */
-    .stock-list-table th:nth-child(8),
-    .stock-list-table td:nth-child(8){width:115px;white-space:nowrap}
+.stock-list-table{table-layout:fixed;width:100%}
+.stock-list-table th:nth-child(1),.stock-list-table td:nth-child(1){width:auto}
+.stock-list-table th:nth-child(2),.stock-list-table td:nth-child(2){width:110px}
+.stock-list-table th:nth-child(3),.stock-list-table td:nth-child(3){width:80px}
+.stock-list-table th:nth-child(4),.stock-list-table td:nth-child(4){width:95px}
+.stock-list-table th:nth-child(5),.stock-list-table td:nth-child(5){width:100px}
+.stock-list-table th:nth-child(6),.stock-list-table td:nth-child(6){width:115px}
+.stock-list-table th:nth-child(2),.stock-list-table td:nth-child(2),
+.stock-list-table th:nth-child(4),.stock-list-table td:nth-child(4),
+.stock-list-table th:nth-child(5),.stock-list-table td:nth-child(5){text-align:right}
     
 
     /* กันข้อความทุกช่องล้นไปทับช่องข้าง ๆ */
@@ -1202,11 +1191,11 @@ function App() {
     
     
     
-    {menuOpen && <button type="button" className="mobile-scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}/>}
-    <aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && canAccess(item.key)
+    {menuOpen && <button type="button" className="mobile-scrim scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}/>}
+    <aside className={`sidebar ${menuOpen ? 'open sidebar-open' : ''}`}><div className="brand-row"><div className="brand-mark"><FlaskConical size={20}/></div><div className="brand-copy"><strong>LAB<span>STOCK</span></strong><small>SUPPLY & INVENTORY</small></div></div><div className="org-select"><div className="org-emblem">ศ</div><div><strong>ระบบจัดซื้อและคลังพัสดุ</strong><small>Supabase · เชื่อมข้อมูลจริง</small></div></div><nav className="side-nav">{groupNames.map((group) => <div className="nav-section" key={group}><span className="nav-heading">{group}</span>{nav.filter((item) => item.group === group && canAccess(item.key)
 ).map((item) => <button className={`nav-item ${activePage === item.key ? 'active' : ''}`} key={item.key} onClick={() => go(item.key)}><item.icon size={17}/><span>{item.label}</span></button>)}</div>)}</nav><div className="sidebar-bottom"><button className="profile-row" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}><div className="avatar avatar-dark">{auth?.isLoggedIn ? auth.userEmail.slice(0,1).toUpperCase() : 'ผ'}</div><div className="profile-copy"><strong>{auth?.isLoggedIn ? auth.userEmail : 'ผู้เยี่ยมชม'}</strong><span>{auth?.isLoggedIn ? `${isAdmin ? 'Admin' : 'User'} · ออกจากระบบ` : 'เข้าสู่ระบบเพื่อทำรายการ'}</span>
 </div>{auth?.isLoggedIn ? <LogOut size={16}/> : <LogIn size={16}/>}</button></div></aside>
-    <main className="main-area"><header className="topbar"><button type="button" className="menu-toggle" aria-label="เปิดเมนู" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button><div className="breadcrumbs"><span>ระบบจัดซื้อและคลัง</span><span> / </span><strong>{auth?.isLoggedIn ? labelFor(activePage) : 'เข้าสู่ระบบ'}</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นหารายการ..."/></label><button className="button button-outline small-button" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}>{auth?.isLoggedIn ? <LogOut size={14}/> : <LogIn size={14}/>} {auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบ'}</button></div></header>
+    <main className="main-area"><header className="topbar"><button type="button" className="menu-toggle mobile-menu-button" aria-label="เปิดเมนู" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>☰</button><div className="breadcrumbs"><span>ระบบจัดซื้อและคลัง</span><span> / </span><strong>{auth?.isLoggedIn ? labelFor(activePage) : 'เข้าสู่ระบบ'}</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นหารายการ..."/></label><button className="button button-outline small-button" onClick={() => auth?.isLoggedIn ? void auth.signOut() : auth?.openLogin()}>{auth?.isLoggedIn ? <LogOut size={14}/> : <LogIn size={14}/>} {auth?.isLoggedIn ? 'ออกจากระบบ' : 'เข้าสู่ระบบ'}</button></div></header>
       <div className="page-content">{!auth?.isLoggedIn ? <article className="card data-card" style={{textAlign:'center',padding:40}}><h2>กรุณาเข้าสู่ระบบ</h2><p>เข้าสู่ระบบเพื่อใช้งานระบบจัดซื้อและคลังพัสดุ</p><button className="button button-primary" onClick={() => auth?.openLogin()}><LogIn size={16}/>เข้าสู่ระบบ</button></article> : <><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot"/> คลังพัสดุ / {labelFor(activePage)}</div><h1>{titles[activePage]}</h1><p>ข้อมูลจาก Supabase · การรับเข้าและเบิกจ่ายบันทึกยอดคลังเป็นธุรกรรมเดียวกัน</p></div><div className="heading-actions">{activePage === 'supplies' && <button className="button button-primary" onClick={() => openCreate('supplies')}><Plus size={16}/>เพิ่มรายการ</button>}{activePage === 'vendors' && <button className="button button-primary" onClick={() => openCreate('vendors')}><Plus size={16}/>เพิ่มผู้ขาย</button>}{activePage === 'departments' && <button className="button button-primary" onClick={() => openCreate('departments')}><Plus size={16}/>เพิ่มหน่วยงาน</button>}{activePage === 'staff' && <button className="button button-primary" onClick={() => openCreate('staff')}><Plus size={16}/>เพิ่มเจ้าหน้าที่</button>}{activePage === 'orders' && <button className="button button-primary" onClick={() => openCreate('orders')}><Plus size={16}/>สร้างใบสั่งซื้อ</button>}{activePage === 'receipts' && <button className="button button-primary" onClick={() => openCreate('receipts')}><Plus size={16}/>บันทึกรับเข้า</button>}{activePage === 'issues' && <button className="button button-primary" style={{background:'#1d4ed8',borderColor:'#1d4ed8',color:'#fff'}} onClick={() => openCreate('issues')}><Plus size={16}/>สร้างใบเบิก</button>}{activePage === 'stock' && isAdmin && <button
  className="button button-primary" onClick={() => openCreate('opening')}><Plus size={16}/>บันทึกยอดยกมา</button>}<button className="button button-outline small-button" onClick={() => window.print()}><Printer size={15}/>พิมพ์ / PDF</button></div></div>
       <div className={`connection-banner ${loading ? 'checking' : schemaReady || !auth?.isLoggedIn ? 'ready' : 'permission'}`}><div className="connection-symbol">{loading ? <Activity size={16}/> : schemaReady || !auth?.isLoggedIn ? <Check size={16}/> : <AlertTriangle size={16}/>}</div><div className="connection-copy"><strong>{loading ? 'กำลังโหลดข้อมูล' : schemaReady ? 'เชื่อมต่อระบบจัดซื้อและคลังแล้ว' : auth?.isLoggedIn ? 'ต้องติดตั้ง schema ระบบงานก่อน' : 'ข้อมูลคลังสาธารณะ'}</strong><span>{message}</span></div><button onClick={() => void refresh()}>รีเฟรช</button></div>
@@ -1261,10 +1250,75 @@ function Overview({ data, stock, loading, go }: { data: Record<string, Row[]>; s
   return <><section className="metric-grid">{cards.map(({label,value,icon:Icon}) => <article className="metric-card" key={label}><div className="metric-top"><span>{label}</span><span className="metric-icon green"><Icon size={18}/></span></div><div className="metric-value">{loading ? '…' : value.toLocaleString('th-TH')}</div><div className="metric-foot"><span/>ข้อมูลจากฐานข้อมูล</div></article>)}</section><section className="dashboard-grid lower-row"><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลัง</div><h2>รายการที่มีข้อมูลพร้อมใช้งาน</h2><p>แสดงรหัส รายการ และจำนวนคงเหลือ</p></div><button className="button button-tiny" onClick={() => go('stock')}>ดูทั้งหมด</button></div><div className="table-wrap"><table className="data-table"><thead><tr><th>รหัส</th><th>รายการ</th><th>คงเหลือ</th><th>หน่วย</th></tr></thead><tbody>{stock.slice(0,6).map((row,i)=><tr key={`${row.item_code}-${i}`}><td>{row.item_code}</td><td>{row.item_name}</td><td>{Number(row.on_hand_qty??row.available_qty??0).toLocaleString('th-TH')}</td><td>{row.unit??'—'}</td></tr>)}{stock.length===0&&<tr><td colSpan={4} className="empty-row">ยังไม่มีข้อมูลคลังที่อ่านได้</td></tr>}</tbody></table></div></article><article className="card alerts-card"><div className="card-heading"><div><div className="section-kicker">ทางลัด</div><h2>ทำรายการ</h2><p>เอกสารและข้อมูลพื้นฐาน</p></div></div><div className="simple-actions" style={{display:'grid'}}>{[['orders','สร้างใบสั่งซื้อ'],['receipts','บันทึกรับเข้า'],['issues','สร้างใบเบิก'],['stockcard','ดู Stock Card']].map(([key,label])=><button className="action-btn" key={key} onClick={()=>go(key as Page)}>{label} →</button>)}</div></article></section></>;
 }
 
+type StockSortKey = 'name' | 'qty';
+const stockName = (r: Row) => String(r.item_name ?? r.item_code ?? '');
+const stockOnHand = (r: Row) => Number(r.on_hand_qty ?? r.available_qty ?? 0);
+
+
 function StockPage({ rows, authenticated, onOpening }: { rows: Row[]; authenticated: boolean; onOpening: () => void }) {
+  const [sortKey, setSortKey] = useState<StockSortKey>('name');
+  const [sortAsc, setSortAsc] = useState(true);
+
+  const sortedRows = useMemo(() => {
+    const list = [...rows];
+    list.sort((a, b) => {
+      const cmp = sortKey === 'name'
+        ? stockName(a).localeCompare(stockName(b), 'th')
+        : stockOnHand(a) - stockOnHand(b);
+      return sortAsc ? cmp : -cmp;
+    });
+    return list;
+  }, [rows, sortKey, sortAsc]);
+
+  const toggleSort = (key: StockSortKey) => {
+    if (key === sortKey) setSortAsc((v) => !v);
+    else { setSortKey(key); setSortAsc(key === 'name'); }
+  };
+  const ariaSort = (key: StockSortKey) =>
+    sortKey !== key ? 'none' : sortAsc ? 'ascending' : 'descending';
+  const arrow = (key: StockSortKey) =>
+    sortKey !== key ? '↕' : sortAsc ? '▲' : '▼';
+
   const total = rows.reduce((sum,row)=>sum+Number(row.on_hand_qty??row.available_qty??0),0);
-  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." onChange={(e)=>{const input=e.target.value.toLowerCase();document.querySelectorAll<HTMLTableRowElement>('[data-stock-row]').forEach((row)=>row.hidden=!row.textContent?.toLowerCase().includes(input));}}/></label><button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table stock-list-table">
-<thead><tr><th>รหัส</th><th>รายการพัสดุ</th><th>คลัง</th><th>คงเหลือ</th><th>จอง</th><th>พร้อมจ่าย</th><th>หน่วย</th><th>ปรับปรุง</th></tr></thead><tbody>{rows.map((row,i)=><tr data-stock-row key={`${row.item_code}-${row.warehouse}-${i}`}><td>{row.item_code??'—'}</td><td><strong>{row.item_name??row.item_code??'—'}</strong></td><td>{row.warehouse??'คลังกลาง'}</td><td>{Number(row.on_hand_qty??row.available_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.reserved_qty??0).toLocaleString('th-TH')}</td><td>{Number(row.available_qty??row.on_hand_qty??0).toLocaleString('th-TH')}</td><td>{row.unit??'—'}</td><td>{row.updated_at?new Date(row.updated_at).toLocaleDateString('th-TH'):'—'}</td></tr>)}{rows.length===0&&<tr><td colSpan={8} className="empty-row">ไม่พบข้อมูลคลังที่เปิดเผยได้ ตรวจสอบสิทธิ์อ่าน inventory_balances หรือ legacy_public_stock</td></tr>}</tbody></table></div></article></>;
+  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." onChange={(e)=>{const input=e.target.value.toLowerCase();document.querySelectorAll<HTMLTableRowElement>('[data-stock-row]').forEach((row)=>row.hidden=!(row.dataset.search ?? row.textContent?.toLowerCase() ?? '').includes(input)
+);}}/></label><button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table stock-list-table">
+  <thead>
+    <tr>
+      <th aria-sort={ariaSort('name')}>
+        <button type="button" className="sort-btn" onClick={() => toggleSort('name')}>
+          รายการพัสดุ <span className="sort-icon">{arrow('name')}</span>
+        </button>
+      </th>
+      <th aria-sort={ariaSort('qty')}>
+        <button type="button" className="sort-btn" onClick={() => toggleSort('qty')}>
+          คงเหลือ <span className="sort-icon">{arrow('qty')}</span>
+        </button>
+      </th>
+      <th>หน่วย</th>
+      <th>จอง</th>
+      <th>พร้อมจ่าย</th>
+      <th>ปรับปรุง</th>
+    </tr>
+  </thead>
+  <tbody>
+    {sortedRows.map((row, i) => (
+      <tr data-stock-row data-search={`${row.item_code ?? ''} ${row.item_name ?? ''} ${row.warehouse ?? ''}`.toLowerCase()} key={`${row.item_code}-${row.warehouse}-${i}`}>
+
+        <td><strong>{row.item_name ?? row.item_code ?? '—'}</strong></td>
+        <td>{stockOnHand(row).toLocaleString('th-TH')}</td>
+        <td>{row.unit ?? '—'}</td>
+        <td>{Number(row.reserved_qty ?? 0).toLocaleString('th-TH')}</td>
+        <td>{Number(row.available_qty ?? row.on_hand_qty ?? 0).toLocaleString('th-TH')}</td>
+        <td>{row.updated_at ? new Date(row.updated_at).toLocaleDateString('th-TH') : '—'}</td>
+      </tr>
+    ))}
+    {sortedRows.length === 0 && (
+      <tr>
+        <td colSpan={6} className="empty-row">ไม่พบข้อมูลคลังที่เปิดเผยได้...</td>
+      </tr>
+    )}
+  </tbody>
+</table></div></article></>;
 }
 
 function MasterPage({ page, rows, onPrint, onEdit, onDelete, busy=false }: { page: 'supplies'|'vendors'|'departments'|'staff'; rows: Row[]; onPrint: () => void; onEdit:(row:Row)=>void; onDelete:(row:Row)=>void; busy?:boolean }) {

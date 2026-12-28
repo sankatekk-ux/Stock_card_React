@@ -599,3 +599,91 @@ textarea:focus-visible {
     border: 0 !important;
   }
 }
+
+/* ================= RESPONSIVE PATCH ================= */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden}
+.app-shell{min-height:100vh;min-height:100dvh}
+img,svg,canvas{max-width:100%}
+
+/* Desktop: ซ่อนปุ่ม ☰ และฉากหลัง */
+.menu-toggle,.mobile-menu-button{display:none}
+.mobile-scrim{display:none}
+
+/* ตารางเลื่อนแนวนอนได้ลื่นบนมือถือ */
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+
+/* ===== Tablet + Mobile (≤900px): Sidebar เปลี่ยนเป็น Drawer ===== */
+@media screen and (max-width:900px){
+  .sidebar{width:260px;transform:translateX(-105%);transition:transform .22s ease;box-shadow:10px 0 28px #132a2240;z-index:60}
+  .sidebar.open,.sidebar-open{transform:translateX(0)!important}
+  .main-area{margin-left:0}
+
+  .menu-toggle,.mobile-menu-button{
+    display:grid;place-items:center;flex:none;
+    width:36px;height:36px;border:1px solid var(--line);border-radius:9px;
+    background:#fff;color:var(--ink);font-size:18px;cursor:pointer
+  }
+  .mobile-scrim,.scrim{display:block;position:fixed;inset:0;background:#14272066;border:0;z-index:55}
+
+  .topbar{gap:10px;padding:0 16px}
+  .page-content{padding:22px 16px 26px}
+
+  /* ตาราง: กำหนดความกว้างขั้นต่ำ แล้วให้เลื่อนดูแทนการบีบคอลัมน์ */
+  .table-wrap>.data-table{min-width:720px}
+  .table-wrap>.data-table.doc-table{min-width:900px}
+}
+
+/* ===== Mobile (≤680px) ===== */
+@media screen and (max-width:680px){
+  .topbar{height:54px;padding:0 12px;padding-top:env(safe-area-inset-top)}
+  .page-content{padding:18px 12px calc(24px + env(safe-area-inset-bottom))}
+
+  /* Modal: เปิดเต็มความกว้างแบบ bottom sheet และเลื่อนดูได้ */
+  .modal-backdrop{padding:0;place-items:end center}
+  .modal{
+    width:100%!important;max-width:100%!important;
+    max-height:92vh;max-height:92dvh;overflow-y:auto;
+    border-radius:16px 16px 0 0;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom))
+  }
+  .form-grid{grid-template-columns:1fr}
+  .form-grid>*{grid-column:1/-1!important}
+
+  /* กัน iOS ซูมเองเวลาแตะช่องกรอก */
+  input,select,textarea{font-size:16px}
+
+  /* ขยายตัวอักษรที่เล็กเกินไป */
+  .metric-top,.metric-change,.toolbar-right .button,
+  .report-intro p,.report-intro .button,
+  .report-line>span,.report-line strong,.empty-guidance p{font-size:11px}
+  .metric-foot,.app-footer{font-size:10px}
+  .report-intro h2{font-size:13px}
+
+  .table-search{width:100%}
+  .table-toolbar{flex-wrap:wrap}
+}
+
+/* จอสัมผัส: ขยายพื้นที่กดของปุ่ม */
+@media (pointer:coarse){
+  .action-btn,.icon-button,.button{min-height:36px}
+}
+/* ================= END RESPONSIVE PATCH ================= */
+
+/* ================= END RESPONSIVE PATCH ================= */   ← ห้ามลบบรรทัดนี้
+
+/* ===== FIX: ตารางยอดคงคลังบนมือถือ/แท็บเล็ต ===== */          ← เริ่มลบตรงนี้
+@media screen and (max-width:900px){
+  /* ให้ตารางกว้างพอสำหรับทุกคอลัมน์ แล้วปัดเลื่อนดูแนวนอนแทน */
+  .table-wrap>.stock-list-table{min-width:980px}
+
+  /* กำหนดความกว้างคอลัมน์ "รายการพัสดุ" ให้ชัดเจน */
+  .stock-list-table th:nth-child(2),
+  .stock-list-table td:nth-child(2){width:240px}
+
+  /* หัวตารางทุกตารางไม่ตัดบรรทัด และไม่ตัดคำทีละตัวอักษร */
+  .data-table th{white-space:nowrap}
+  .data-table th,.data-table td{word-break:normal}
+}
+/* ===== END FIX ===== */                                          ← ลบถึงบรรทัดนี้
