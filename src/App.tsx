@@ -1006,6 +1006,20 @@ function App() {
 
     /* กันข้อความทุกช่องล้นไปทับช่องข้าง ๆ */
     .stock-list-table td{overflow:hidden;vertical-align:middle}
+    .stock-type-filter{display:inline-flex;align-items:center;gap:10px;white-space:nowrap;font-size:17px!important;font-weight:700;color:#0f4c3d}
+    .stock-type-filter select{padding:8px 14px;border:1px solid #d8e9e2;border-radius:8px;background:#fff;font-family:inherit;font-size:17px!important;font-weight:600;min-width:130px}
+
+    /* มือถือ: ให้เห็น รายการพัสดุ + คงเหลือ ในจอเดียว คอลัมน์อื่นปัดดูได้ */
+    @media screen and (max-width:768px){
+      .stock-list-table{width:560px!important;min-width:560px!important}
+      .stock-list-table th,.stock-list-table td{padding:8px 6px!important;font-size:13px!important}
+      .stock-list-table th:nth-child(1),.stock-list-table td:nth-child(1){width:160px!important;min-width:0!important;white-space:normal!important;overflow-wrap:anywhere}
+      .stock-list-table th:nth-child(2),.stock-list-table td:nth-child(2){width:90px!important}
+      .stock-list-table th:nth-child(3),.stock-list-table td:nth-child(3){width:60px!important}
+      .stock-list-table th:nth-child(4),.stock-list-table td:nth-child(4){width:60px!important}
+      .stock-list-table th:nth-child(5),.stock-list-table td:nth-child(5){width:90px!important}
+      .stock-list-table th:nth-child(6),.stock-list-table td:nth-child(6){width:100px!important}
+    }
 
     .app-shell { display: flex; min-height: 100vh; width: 100%; }
     .sidebar { width: 260px; min-width: 260px; background: #134b3d; color: #fff; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; z-index: 100; }
@@ -1203,7 +1217,7 @@ function App() {
       {activePage === 'users' && isAdmin && <UsersAdminPage />}
 
       {activePage === 'overview' && <Overview data={data as unknown as Record<string, Row[]>} stock={publicStock} loading={loading} go={go}/>}
-      {activePage === 'stock' && <StockPage rows={filteredStock} authenticated={isAdmin} onOpening={() => openCreate('opening')} />}
+      {activePage === 'stock' && <StockPage rows={filteredStock} items={data.app_items ?? []} receipts={data.app_receipts ?? []} receiptLines={data.app_receipt_lines ?? []} authenticated={isAdmin} onOpening={() => openCreate('opening')} />}
       {activePage === 'supplies' && <MasterPage page="supplies" rows={filteredRows('app_items').map((row)=>({...row,purchase_price:purchasePriceOf(row.id)}))} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'supplies',row})} onDelete={(row)=>void deleteRecord('supplies',row)} busy={busy}/>}
       {activePage === 'vendors' && <MasterPage page="vendors" rows={filteredRows('app_vendors')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'vendors',row})} onDelete={(row)=>void deleteRecord('vendors',row)} busy={busy}/>}
       {activePage === 'departments' && <MasterPage page="departments" rows={filteredRows('app_departments')} onPrint={() => window.print()} onEdit={(row)=>setEditingRecord({page:'departments',row})} onDelete={(row)=>void deleteRecord('departments',row)} busy={busy}/>}
@@ -1255,7 +1269,39 @@ const stockName = (r: Row) => String(r.item_name ?? r.item_code ?? '');
 const stockOnHand = (r: Row) => Number(r.on_hand_qty ?? r.available_qty ?? 0);
 
 
-function StockPage({ rows, authenticated, onOpening }: { rows: Row[]; authenticated: boolean; onOpening: () => void }) {
+function StockPage({ rows: allRows, items, receipts, receiptLines, authenticated, onOpening }: { rows: Row[]; items: Row[]; receipts: Row[]; receiptLines: Row[]; authenticated: boolean; onOpening: () => void }) {
+  const [typeFilter, setTypeFilter] = useState('');
+  const [search, setSearch] = useState('');
+
+  // ประเภทรับของแต่ละรายการ (จากใบรับเข้าที่ลงคลังแล้ว) อ้างได้ทั้งรหัส ชื่อ และ id
+  const typesByKey = useMemo(() => {
+    const receiptById = new Map(receipts.map((r) => [String(r.id), r]));
+    const byItemId = new Map<string, Set<string>>();
+    receiptLines.forEach((l) => {
+      const rec = receiptById.get(String(l.receipt_id));
+      if (!rec || !isPosted(rec)) return;
+      const k = String(l.item_id);
+      if (!byItemId.has(k)) byItemId.set(k, new Set());
+      byItemId.get(k)!.add(receiptTypeOf(rec.receipt_type));
+    });
+    const map = new Map<string, Set<string>>(byItemId);
+    items.forEach((item) => {
+      const types = byItemId.get(String(item.id));
+      if (!types) return;
+      [item.code, item.name].forEach((k) => { if (k) map.set(String(k), types); });
+    });
+    return map;
+  }, [items, receipts, receiptLines]);
+
+  // รายการที่ไม่มีใบรับเข้า (เช่น มีแต่ยอดยกมา) นับเป็น "ซื้อ" เหมือนรายงานประจำเดือน
+  const canFilterType = receipts.length > 0;
+  const rows = useMemo(() => allRows.filter((row) => {
+    if (search && !`${row.item_code ?? ''} ${row.item_name ?? ''} ${row.warehouse ?? ''}`.toLowerCase().includes(search)) return false;
+    if (!typeFilter || !canFilterType) return true;
+    const types = typesByKey.get(String(row.item_code)) ?? typesByKey.get(String(row.item_name));
+    return types ? types.has(typeFilter) : typeFilter === 'ซื้อ';
+  }), [allRows, search, typeFilter, canFilterType, typesByKey]);
+
   const [sortKey, setSortKey] = useState<StockSortKey>('name');
   const [sortAsc, setSortAsc] = useState(true);
 
@@ -1280,8 +1326,7 @@ function StockPage({ rows, authenticated, onOpening }: { rows: Row[]; authentica
     sortKey !== key ? '↕' : sortAsc ? '▲' : '▼';
 
   const total = rows.reduce((sum,row)=>sum+Number(row.on_hand_qty??row.available_qty??0),0);
-  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." onChange={(e)=>{const input=e.target.value.toLowerCase();document.querySelectorAll<HTMLTableRowElement>('[data-stock-row]').forEach((row)=>row.hidden=!(row.dataset.search ?? row.textContent?.toLowerCase() ?? '').includes(input)
-);}}/></label><button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table stock-list-table">
+  return <><section className="stock-summary"><div><span>ยอดคงเหลือรวม</span><strong>{total.toLocaleString('th-TH')}</strong><small>รวมทุกแถวที่อ่านได้</small></div><div><span>รายการในคลัง</span><strong>{rows.length}</strong><small>ข้อมูลที่ไม่ระบุตัวบุคคล</small></div><div><span>ขอบเขตข้อมูล</span><strong>ไม่รวมต้นทุน</strong><small>ข้อมูลผู้บันทึกไม่เปิดสาธารณะ</small></div><div><span>สิทธิ์</span><strong>{authenticated?'บัญชีล็อกอิน':'สาธารณะ'}</strong><small>ตามนโยบาย Supabase</small></div></section><article className="card data-card"><div className="card-heading"><div><div className="section-kicker">คงคลังปัจจุบัน</div><h2>ยอดแยกตามรายการและคลัง</h2><p>ยอดจาก legacy_public_stock หรือข้อมูลยอดคงคลังเดิม</p></div>{authenticated&&<button className="action-btn action-primary" onClick={onOpening}><Plus size={14}/>ยอดยกมา</button>}</div><div className="table-toolbar"><label className="table-search"><Search size={15}/><input placeholder="ค้นหารหัส ชื่อ หรือคลัง..." value={search} onChange={(e)=>setSearch(e.target.value.toLowerCase())}/></label>{canFilterType&&<label className="stock-type-filter">ประเภทรับ <select value={typeFilter} onChange={(e)=>setTypeFilter(e.target.value)}><option value="">ทั้งหมด</option>{RECEIPT_TYPES.map((t)=><option key={t} value={t}>{t}</option>)}</select></label>}<button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button></div><div className="table-wrap"><table className="data-table stock-list-table">
   <thead>
     <tr>
       <th aria-sort={ariaSort('name')}>
@@ -3794,7 +3839,7 @@ function DocumentModal({ kind, row, items, lines, onClose, onPurchasePrint, onBu
   const poNoteLines=docLines.map((line)=>{const item=items.find((x)=>x.id===line.item_id);const qty=Number(line.pack_qty??line.quantity);const price=Number(line.unit_price);return {name:String(item?.name??line.item_id),qty,price,total:qty*price};});
   const poNoteItemNames=poNoteLines.map((l)=>l.name).join(', ');
   return <div className="modal-backdrop" onMouseDown={(e)=>e.target===e.currentTarget&&onClose()}><section className="modal" style={{maxWidth:900,width:'95vw',maxHeight:'92vh',overflow:'auto'}}><div className="modal-actions no-print" style={{justifyContent:'space-between',marginTop:0}}><strong>{title} · {documentNumber}</strong><div className="simple-actions">{kind==='po'&&onPurchasePrint&&<button className="action-btn action-primary" onClick={onPurchasePrint}><Printer size={14}/>พิมพ์แบบจัดจ้าง</button>}{kind==='po'&&onBundlePrint&&<button className="action-btn action-primary" onClick={onBundlePrint}><Printer size={14}/>พิมพ์ใบจัดซื้อ</button>}{kind==='po'&&onBundlePrintV2&&<button className="action-btn action-primary" onClick={onBundlePrintV2}><Printer size={14}/>พิมพ์ใบจัดซื้อVer2</button>}{kind==='receipt'&&onReceiptPrint&&<button className="action-btn action-primary" onClick={onReceiptPrint}><Printer size={14}/>พิมพ์ใบตรวจรับ</button>}{kind==='issue'&&<button className="action-btn" onClick={()=>window.print()}><Printer size={14}/>พิมพ์ / PDF</button>}<button className="action-btn" onClick={onClose}>ปิด</button></div>
-  </div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':row.status==='REVERSED'?'กลับรายการแล้ว · คืนยอดคลังเรียบร้อยแล้ว':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><colgroup><col style={{width:'5%'}} /><col style={{width:'42%'}} /><col style={{width:'14%'}} /><col style={{width:'12%'}} />{kind==='po'&&<><col style={{width:'13.5%'}} /><col style={{width:'13.5%'}} /></>}</colgroup><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td style={{whiteSpace:'normal',wordBreak:'break-word'}}>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div>{kind==='po'?<div style={{margin:'12px 0'}}><p><strong>หมายเหตุ:</strong> เลขที่ใบจัดซื้อ {documentNumber}　วันที่สั่งซื้อ {dateText(row.ordered_on)}　บริษัท {row.vendor_name??'—'}　เลขประจำตัวผู้เสียภาษี {row.vendor_tax_id||'—'}</p><p style={{margin:'4px 0'}}>วัสดุวิทยาศาสตร์การแพทย์ ( {poNoteItemNames||'—'} )</p>{poNoteLines.map((l,i)=><p key={i} style={{margin:'2px 0'}}>{poNoteLines.length>1?`${i+1}. `:''}{l.name}　จำนวน {l.qty.toLocaleString('th-TH')} Pack　ราคา {money(l.price)} บาท　มูลค่ารวม {money(l.total)} บาท</p>)}<p style={{margin:'4px 0'}}>ใช้ในการตรวจวิเคราะห์ทางห้องปฏิบัติการ</p></div>:<p>หมายเหตุ: {row.note??'—'}</p>}<div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
+  </div><div className="print-sheet"><div style={{textAlign:'center',marginBottom:20}}><strong>เอกสารราชการ · งานพัสดุและคลัง</strong><h2>{title}</h2></div><p>เลขที่เอกสาร: <strong>{documentNumber}</strong>　วันที่: {dateText(row.ordered_on??row.received_on??row.issued_on)}</p><p>{kind==='issue'?'หน่วยงานผู้เบิก':'บริษัทผู้ขาย/อ้างอิง'}: <strong>{person??'—'}</strong></p>{kind==='issue'&&<><p>ผู้ขอเบิก: {row.requester_name??'—'}</p>{row.status!=='POSTED'&&<p style={{border:'1px solid #d89a2b',padding:10,background:'#fff8e8',textAlign:'center'}}><strong>{row.status==='APPROVED'?'อนุมัติแล้ว แต่ยังไม่จ่ายของ':row.status==='CANCELLED'?'ยกเลิก · ไม่มีการตัดยอดคลัง':row.status==='REVERSED'?'กลับรายการแล้ว · คืนยอดคลังเรียบร้อยแล้ว':'ฉบับร่าง · ยังไม่อนุมัติและยังไม่ตัดยอดคลัง'}</strong></p>}</>}<div className="table-wrap"><table className="data-table"><colgroup><col style={{width:'5%'}} /><col style={{width:'42%'}} /><col style={{width:'14%'}} /><col style={{width:'12%'}} />{kind==='po'&&<><col style={{width:'13.5%'}} /><col style={{width:'13.5%'}} /></>}</colgroup><thead><tr><th>ลำดับ</th><th>รายการพัสดุ</th><th>{kind==='po'?'จำนวน (Pack)':'จำนวน'}</th><th>หน่วย</th>{kind==='po'&&<><th>ราคาต่อหน่วย</th><th>รวม</th></>}</tr></thead><tbody>{docLines.map((line,i)=>{const item=items.find((x)=>x.id===line.item_id);return <tr key={line.id??i}><td>{i+1}</td><td style={{whiteSpace:'normal',wordBreak:'break-word'}}>{item?.name??line.item_id}</td><td>{kind==='po'?(line.pack_qty??line.quantity):line.quantity}</td><td>{kind==='po'?'Pack':(item?.unit??'—')}</td>{kind==='po'&&<><td>{money(line.unit_price)}</td><td>{money(Number(line.pack_qty??line.quantity)*Number(line.unit_price))}</td></>}</tr>})}{docLines.length===0&&<tr><td colSpan={kind==='po'?6:4} className="empty-row">ไม่พบรายละเอียดรายการ</td></tr>}</tbody></table></div>{kind==='po'?<div style={{margin:'12px 0'}}><p><strong>หมายเหตุ:</strong> เลขที่ใบจัดซื้อ {documentNumber}　วันที่สั่งซื้อ {dateText(row.ordered_on)}　บริษัท {row.vendor_name??'—'}　เลขประจำตัวผู้เสียภาษี {row.vendor_tax_id||'—'}</p><p style={{margin:'4px 0'}}>วัสดุวิทยาศาสตร์การแพทย์ ( {poNoteItemNames||'—'} )</p><p style={{margin:'2px 0'}}>{poNoteLines.map((l)=>`${l.name} ราคา ${money(l.price)} บาทต่อหน่วย จำนวน ${l.qty.toLocaleString('th-TH')} Pack`).join(',\u2003')}</p><p style={{margin:'4px 0'}}>ใช้ในการตรวจวิเคราะห์ทางห้องปฏิบัติการ</p><p style={{margin:'4px 0'}}>จังหวัดขอนแก่น</p></div>:<p>หมายเหตุ: {row.note??'—'}</p>}<div className="signatures">{(kind==='issue'?['ผู้ขอเบิก','ผู้อนุมัติ','ผู้จ่ายพัสดุ']:kind==='po'?['ผู้จัดทำ','เจ้าหน้าที่พัสดุ','ผู้อนุมัติ']:['ผู้ตรวจรับ','ผู้ส่งมอบ','ผู้อนุมัติ']).map((label)=><div key={label}><br/><br/><span>....................................</span><p>{label}</p><span>วันที่ ....../....../......</span></div>)}</div></div></section></div>;
 }
   
 export default App;
